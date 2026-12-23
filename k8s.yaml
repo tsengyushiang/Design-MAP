@@ -1,0 +1,133 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: design-map
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data
+  namespace: design-map
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: design-map
+  namespace: design-map
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: design-map
+  template:
+    metadata:
+      labels:
+        app: design-map
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      initContainers:
+        - name: build
+          image: node:24-slim
+          workingDir: /app
+          command: [sh, -ec]
+          args:
+            - |
+              tar xzf /source/source.tgz
+              npm ci
+
+              npm run typecheck
+              npm test
+              npm run build
+              npm prune --omit=dev
+          env:
+            - name: HOME
+              value: /tmp
+          volumeMounts:
+            - name: source
+              mountPath: /source
+            - name: app
+              mountPath: /app
+      containers:
+        - name: app
+          image: node:24-slim
+          workingDir: /app
+          command: [node, server/index.ts]
+          env:
+            - name: HOST
+              value: 0.0.0.0
+            - name: DATA_DIR
+              value: /data
+            - name: ALLOWED_HOSTS
+              value: design-map.localhost,localhost
+          ports:
+            - containerPort: 4310
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 4310
+          volumeMounts:
+            - name: app
+              mountPath: /app
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: source
+          configMap:
+            name: source
+        - name: app
+          emptyDir: {}
+        - name: data
+          persistentVolumeClaim:
+            claimName: data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: design-map
+  namespace: design-map
+spec:
+  selector:
+    app: design-map
+  ports:
+    - port: 80
+      targetPort: 4310
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: design-map
+  namespace: design-map
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: design-map.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: design-map
+                port:
+                  number: 80
+    # For agents: Node on Windows cannot resolve *.localhost names.
+    - host: localhost
+      http:
+        paths:
+          - path: /mcp
+            pathType: Exact
+            backend:
+              service:
+                name: design-map
+                port:
+                  number: 80

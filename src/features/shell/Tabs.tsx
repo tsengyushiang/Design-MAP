@@ -1,0 +1,17 @@
+import { useTranslation } from 'react-i18next'
+import { AREAS, hrefOf } from './pages.ts'
+import type { Route } from './route.ts'
+
+/** The pages of the area being shown. */
+export function Tabs({ area, name }: Route) {
+  const { t } = useTranslation()
+  return (
+    <div className="tabs">
+      {Object.entries(AREAS[area]).map(([key, page]) => (
+        <a key={key} href={hrefOf(area, key)} aria-current={key === name ? 'page' : undefined}>
+          {t(page.title as 'tabs.screens')}
+        </a>
+      ))}
+    </div>
+  )
+}

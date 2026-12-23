@@ -1,0 +1,608 @@
+/* Layout and the parts that only one page has. Controls are in controls.css. */
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--ui-slate-50);
+  color: var(--ui-slate-900);
+  font: var(--ui-text-sm) / 1.5 var(--ui-font);
+}
+#root {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+h2 {
+  margin: var(--ui-4) 0 var(--ui-2);
+  font-size: var(--ui-text-sm);
+  font-weight: 600;
+}
+h3 {
+  margin: var(--ui-2) 0;
+  font-size: 13px;
+}
+.muted {
+  color: var(--ui-slate-500);
+}
+.spacer {
+  flex: 1;
+}
+.grow {
+  flex: 1;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-2);
+  align-items: center;
+  padding: var(--ui-2) var(--ui-4);
+  border-bottom: 1px solid var(--ui-slate-200);
+  background: var(--ui-white);
+}
+.intro {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-1) var(--ui-3);
+  align-items: baseline;
+  padding: var(--ui-2) var(--ui-6);
+  border-bottom: 1px solid var(--ui-slate-200);
+  background: var(--ui-white);
+}
+.intro h1 {
+  margin: 0;
+  font-size: var(--ui-text-lg);
+}
+.intro p {
+  margin: 0;
+  color: var(--ui-slate-500);
+}
+
+main {
+  flex: 1;
+  min-height: 0;
+}
+.page {
+  overflow: auto;
+  /* Content stays readable on wide windows. */
+  padding: var(--ui-3) max(var(--ui-6), calc((100% - 960px) / 2));
+}
+.page.wide {
+  padding-inline: var(--ui-6);
+}
+.screens {
+  display: grid;
+  grid-template-columns: 208px 1fr 312px;
+}
+.split,
+.history {
+  display: grid;
+  grid-template-columns: minmax(360px, 1fr) 1fr;
+}
+/* The side panels are white, the work area between them slate. */
+nav,
+aside,
+.scroll {
+  overflow: auto;
+  padding: 0 var(--ui-3) var(--ui-3);
+  background: var(--ui-white);
+}
+nav {
+  border-right: 1px solid var(--ui-slate-200);
+}
+aside {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border-left: 1px solid var(--ui-slate-200);
+}
+.aside-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--ui-3) var(--ui-3);
+}
+nav form,
+aside form,
+.menu form,
+.card form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-1);
+  margin-bottom: var(--ui-2);
+}
+aside textarea {
+  width: 100%;
+}
+aside label {
+  display: flex;
+  gap: var(--ui-2);
+  align-items: center;
+  margin-bottom: var(--ui-2);
+}
+.screen {
+  display: flex;
+  gap: var(--ui-1);
+  align-items: flex-start;
+}
+.more {
+  margin: var(--ui-2) 0;
+}
+.handoff {
+  max-height: 60%;
+  overflow: auto;
+  padding: var(--ui-2) var(--ui-3);
+  border-top: 1px solid var(--ui-slate-200);
+}
+.handoff textarea {
+  width: 100%;
+}
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-2);
+  min-height: 0;
+  padding: var(--ui-3);
+  background: var(--ui-white);
+}
+.editor textarea {
+  flex: 1;
+  resize: none;
+  font: 13px/1.5 var(--ui-mono);
+  white-space: pre;
+  tab-size: 2;
+}
+table {
+  width: 100%;
+  margin-top: var(--ui-3);
+  border-collapse: collapse;
+}
+th,
+td {
+  padding: var(--ui-2);
+  border-bottom: 1px solid var(--ui-slate-200);
+  text-align: left;
+  vertical-align: top;
+}
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ui-2);
+  min-height: 0;
+  padding: var(--ui-3);
+  background: var(--ui-slate-100);
+  overflow: auto;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-2);
+}
+.mode-hint {
+  margin: 0;
+}
+.canvas {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+iframe {
+  flex: 1;
+  border: 1px solid var(--ui-slate-300);
+  border-radius: var(--ui-radius);
+  background: var(--ui-white);
+}
+.canvas > iframe {
+  flex: none;
+  height: 100%;
+  max-width: 100%;
+}
+.stage > iframe {
+  width: 100%;
+}
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--ui-1);
+  padding: 8% 12%;
+  background: rgb(15 23 42 / 0.5);
+}
+.overlay iframe {
+  width: 100%;
+}
+
+.row {
+  display: flex;
+  gap: var(--ui-1);
+  align-items: center;
+  margin: var(--ui-1) 0;
+}
+.offscreen {
+  position: absolute;
+  left: -10000px;
+  top: 0;
+  width: 1200px;
+}
+.offscreen iframe {
+  height: 800px;
+}
+.group {
+  padding: var(--ui-2) 0;
+  border-top: 1px solid var(--ui-slate-200);
+}
+code {
+  font: var(--ui-text-xs) var(--ui-mono);
+  overflow-wrap: anywhere;
+}
+.diff > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--ui-2);
+}
+pre {
+  overflow: auto;
+  padding: var(--ui-2);
+  background: var(--ui-slate-100);
+  white-space: pre-wrap;
+}
+button.step {
+  justify-content: flex-start;
+  width: 100%;
+  margin-bottom: var(--ui-1);
+  text-align: left;
+}
+button.step[aria-current] {
+  border-color: var(--ui-accent-600);
+  background: var(--ui-accent-50);
+  color: var(--ui-accent-800);
+}
+.explain {
+  white-space: pre-wrap;
+}
+
+.card {
+  max-width: 640px;
+  margin: var(--ui-4) auto;
+  padding: var(--ui-6);
+  border: 1px solid var(--ui-slate-200);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-white);
+  box-shadow: var(--ui-shadow);
+}
+.card h1 {
+  margin-top: 0;
+  font-size: var(--ui-text-lg);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-2);
+  margin-bottom: var(--ui-2);
+}
+.steps {
+  padding: 0;
+  list-style: none;
+}
+.steps li {
+  margin-bottom: var(--ui-3);
+}
+.first-hint h2 {
+  margin: 0;
+}
+.first-hint .copy {
+  flex-direction: column;
+  align-items: stretch;
+}
+.copy {
+  display: flex;
+  gap: var(--ui-2);
+  align-items: center;
+  margin-top: var(--ui-1);
+}
+.copy code {
+  flex: 1;
+  padding: var(--ui-2);
+  border-radius: var(--ui-radius);
+  background: var(--ui-slate-100);
+  user-select: all;
+}
+.sample {
+  display: inline-block;
+  margin-right: var(--ui-2);
+  border-color: var(--ui-slate-300);
+}
+
+.map-scroll {
+  overflow: auto;
+}
+.map-canvas {
+  position: relative;
+  margin: 0 auto;
+}
+/* Above the screens, so that an arrow can start on the element that is clicked. */
+.map-canvas svg {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+svg .link-start {
+  fill: var(--ui-accent-600);
+}
+svg .link {
+  fill: none;
+  stroke: var(--ui-slate-400);
+  stroke-width: 1.5;
+}
+svg marker path {
+  fill: var(--ui-slate-400);
+}
+.map-node {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 2px solid var(--ui-slate-300);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-white);
+  box-shadow: var(--ui-shadow);
+  transition: var(--ui-transition);
+}
+.map-node.kind-modal {
+  border-style: dashed;
+  border-radius: 20px;
+}
+.map-node:hover,
+.map-node:has([aria-pressed='true']),
+.map-node:has(:focus-visible) {
+  border-color: var(--ui-accent-600);
+  box-shadow: var(--ui-shadow-lg);
+}
+.map-node .badge {
+  margin-left: auto;
+}
+.dim {
+  opacity: 0.3;
+}
+.map-name {
+  display: flex;
+  gap: var(--ui-2);
+  align-items: center;
+  height: 28px;
+  padding: 0 var(--ui-3);
+  white-space: nowrap;
+}
+.map-thumb {
+  height: 160px;
+  overflow: hidden;
+}
+.map-thumb iframe {
+  display: block;
+  width: 1200px;
+  height: 800px;
+  border: 0;
+  border-radius: 0;
+  transform: scale(0.2);
+  transform-origin: 0 0;
+}
+/* The whole screen is one thing to click. */
+button.map-hit {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+button.map-hit:hover,
+button.map-hit:active {
+  background: transparent;
+}
+button.map-label {
+  position: absolute;
+  z-index: 2;
+  max-width: 130px;
+  min-height: 22px;
+  padding-block: 0;
+  overflow: hidden;
+  transform: translate(-50%, -50%);
+  border-radius: var(--ui-radius-full);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--ui-text-xs);
+}
+
+/* The token specimen sheet. */
+.sheet {
+  overflow: auto;
+  padding: 0 var(--ui-4) var(--ui-4);
+  background: var(--ui-white);
+}
+.sheet ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sheet li {
+  display: flex;
+  gap: var(--ui-4);
+  align-items: center;
+  padding: var(--ui-2) 0;
+  border-bottom: 1px solid var(--ui-slate-200);
+}
+.sheet p {
+  margin: 0;
+}
+.specimen {
+  flex: none;
+  width: 160px;
+  overflow: hidden;
+}
+.specimen i {
+  display: block;
+  width: 64px;
+  height: 40px;
+}
+.specimen.color i {
+  width: 160px;
+  border: 1px solid var(--ui-slate-300);
+  border-radius: var(--ui-radius);
+}
+.specimen.space i {
+  max-width: 160px;
+  height: 16px;
+  background: var(--ui-accent-500);
+}
+.specimen.radius i {
+  height: 48px;
+  border: 2px solid var(--ui-accent-600);
+  background: var(--ui-accent-50);
+}
+.specimen.shadow {
+  padding: var(--ui-3);
+}
+.specimen.shadow i {
+  background: var(--ui-white);
+}
+
+/* The interaction map fills the page. */
+main.map {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.add-interaction {
+  margin: var(--ui-2) 0;
+  padding: var(--ui-2);
+  border: 1px solid var(--ui-slate-200);
+  border-radius: var(--ui-radius-lg);
+}
+.add-interaction h3 {
+  margin-top: 0;
+}
+.add-interaction input {
+  width: 100%;
+  margin-bottom: var(--ui-2);
+}
+.looks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: var(--ui-3);
+}
+.look {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-2);
+  padding: var(--ui-3);
+  border: 1px solid var(--ui-slate-200);
+  border-radius: var(--ui-radius);
+}
+.map-canvas .away {
+  opacity: 0;
+  pointer-events: none;
+}
+.map-tools {
+  position: sticky;
+  top: var(--ui-2);
+  left: var(--ui-2);
+  z-index: 3;
+  width: max-content;
+  margin: var(--ui-2);
+  padding: var(--ui-1) var(--ui-2);
+  border: 1px solid var(--ui-slate-200);
+  border-radius: var(--ui-radius);
+  background: var(--ui-white);
+  box-shadow: var(--ui-shadow);
+}
+.diff pre {
+  overflow-x: auto;
+  margin: var(--ui-1) 0 var(--ui-3);
+  padding: var(--ui-2) 0;
+  border: 1px solid var(--ui-slate-200);
+  border-radius: var(--ui-radius);
+  font: var(--ui-text-xs) var(--ui-mono);
+}
+.diff pre div {
+  padding: 0 var(--ui-3);
+  white-space: pre;
+}
+.diff-added {
+  background: #dcfce7;
+}
+.diff-removed {
+  background: #fee2e2;
+}
+.diff-gap {
+  color: var(--ui-slate-400);
+}
+/* Stacked in one cell: the narrower bar lies on the wider ones, as in browser dev tools. */
+.device-bar {
+  display: grid;
+  width: 100%;
+  flex: none;
+}
+.device-bar button {
+  grid-area: 1 / 1;
+  justify-self: center;
+  justify-content: flex-end;
+  min-height: 24px;
+  padding: 0 var(--ui-2);
+  border: 1px solid var(--ui-slate-300);
+  border-radius: 0;
+  background: var(--ui-slate-200);
+  box-shadow: none;
+  font: var(--ui-text-xs) var(--ui-mono);
+  text-align: right;
+}
+.device-bar button.tablet {
+  background: var(--ui-slate-100);
+}
+.device-bar button.mobile {
+  background: var(--ui-white);
+  justify-content: center;
+  text-align: center;
+}
+.device-bar button[aria-pressed='true'] {
+  border-color: var(--ui-accent-600);
+  color: var(--ui-accent-600);
+  font-weight: 700;
+}
+.device-bar button span {
+  width: 100%;
+  white-space: nowrap;
+}
+.version.pick {
+  cursor: pointer;
+}
+.stage.diffs {
+  align-items: stretch;
+}
+.stage.diffs > section {
+  flex: none;
+}
+/* Over the preview, and over a modal too, so that it can always be reached. */
+.float-tools {
+  position: absolute;
+  bottom: var(--ui-4, 16px);
+  left: 50%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-2);
+  transform: translateX(-50%);
+  padding: var(--ui-1) var(--ui-2);
+  border: 1px solid var(--ui-slate-300);
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-white);
+  box-shadow: var(--ui-shadow-lg);
+  white-space: nowrap;
+}

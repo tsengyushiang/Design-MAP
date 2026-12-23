@@ -1,0 +1,60 @@
+/*
+ * The look of the app itself, following Tailwind's scales. Change it here.
+ * The names start with --ui- so that they never meet the design tokens of the user.
+ */
+:root {
+  /* Slate */
+  --ui-white: #ffffff;
+  --ui-slate-50: #f8fafc;
+  --ui-slate-100: #f1f5f9;
+  --ui-slate-200: #e2e8f0;
+  --ui-slate-300: #cbd5e1;
+  --ui-slate-400: #94a3b8;
+  --ui-slate-500: #64748b;
+  --ui-slate-700: #334155;
+  --ui-slate-900: #0f172a;
+
+  /* The one accent: violet, as the markers in the preview. */
+  --ui-accent-50: #f5f3ff;
+  --ui-accent-100: #ede9fe;
+  --ui-accent-500: #8b5cf6;
+  --ui-accent-600: #7c3aed;
+  --ui-accent-700: #6d28d9;
+  --ui-accent-800: #5b21b6;
+
+  /* States */
+  --ui-red-50: #fef2f2;
+  --ui-red-200: #fecaca;
+  --ui-red-700: #b91c1c;
+  --ui-amber-50: #fffbeb;
+  --ui-amber-200: #fde68a;
+  --ui-amber-800: #92400e;
+  --ui-green-50: #f0fdf4;
+  --ui-green-200: #bbf7d0;
+  --ui-green-800: #166534;
+  --ui-blue-50: #eff6ff;
+  --ui-blue-800: #1e40af;
+
+  /* Spacing, 4px steps */
+  --ui-1: 4px;
+  --ui-2: 8px;
+  --ui-3: 12px;
+  --ui-4: 16px;
+  --ui-6: 24px;
+
+  --ui-text-xs: 12px;
+  --ui-text-sm: 14px;
+  --ui-text-lg: 18px;
+  --ui-font: ui-sans-serif, system-ui, sans-serif;
+  --ui-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+
+  --ui-radius: 6px;
+  --ui-radius-lg: 8px;
+  --ui-radius-full: 999px;
+
+  --ui-shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06);
+  --ui-shadow: 0 1px 3px rgb(15 23 42 / 0.1), 0 1px 2px rgb(15 23 42 / 0.06);
+  --ui-shadow-lg: 0 10px 15px -3px rgb(15 23 42 / 0.1), 0 4px 6px -4px rgb(15 23 42 / 0.1);
+
+  --ui-transition: background-color 120ms, border-color 120ms, color 120ms, box-shadow 120ms;
+}
