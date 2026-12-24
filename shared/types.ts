@@ -214,6 +214,9 @@ export interface ActivityCall {
   prompt: string
   replyingTo?: string
   tool: string
+  /** What the call was about, as in the record of its message. */
+  target?: string
+  label?: string
   files: string[]
 }
 

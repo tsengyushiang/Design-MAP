@@ -95,6 +95,7 @@ export const zhHant: typeof en = {
     create: '建立',
   },
   tabs: {
+    brief: '設計摘要',
     stats: '統計',
     screens: '畫面',
     tokens: '設計變數',
@@ -237,6 +238,7 @@ export const zhHant: typeof en = {
     system: '設計規範',
   },
   intro: {
+    brief: '這個專案是什麼，給接手的人看。',
     projectComponents: '這個專案有的元件。',
     screens: '實際操作畫面、照步驟走，並說出要改的地方。',
     stats: '什麼時間呼叫了多少次工具、改了多少檔案。',
@@ -309,6 +311,7 @@ export const zhHant: typeof en = {
     changed: '你輸入時，別人改過這份摘要',
   },
   live: {
+    history: '歷史紀錄',
     resolved: '已實作',
     working: '執行中',
     done: '剛完成',

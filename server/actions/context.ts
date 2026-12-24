@@ -27,9 +27,8 @@ export const contextActions = {
   // For the charts of the app: every message, where the state holds only the latest.
   get_activity: define('Every tool call made for the project', {}, () =>
     prompts.listPrompts(current()).flatMap((r) =>
-      r.calls.map(({ time, tool, files = [] }) => ({
-        time,
-        tool,
+      r.calls.map(({ files = [], ...call }) => ({
+        ...call,
         files,
         message: r.id,
         prompt: r.prompt,

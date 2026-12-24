@@ -4,7 +4,6 @@ import type { Comment } from '../../../shared/types.ts'
 import type { PageProps } from '../../api/types.ts'
 import { useActivity } from '../../api/useActivity.ts'
 import { Dialog } from '../../components/Dialog.tsx'
-import { Brief } from './Brief.tsx'
 import { useCallText } from './callText.ts'
 import { CommentCard } from './CommentCard.tsx'
 import { PromptEntry } from './PromptEntry.tsx'
@@ -23,13 +22,13 @@ interface Props extends Pick<PageProps, 'state' | 'act'> {
 
 const short = { dateStyle: 'short', timeStyle: 'short' } as const
 
-/** What an agent is doing now and what is still to do. The brief and the past open in a window. */
+/** What an agent is doing now and what is still to do. The past opens in a window. */
 export function Activity({ state, act, comments, missing, screen, selected, onShow, children }: Props) {
   const { t, i18n } = useTranslation()
   const { call, seconds, busy } = useActivity(state.prompts)
   const callText = useCallText(state.map.interactions)
-  const [open, setOpen] = useState<'' | 'brief' | 'history'>('')
-  const close = () => setOpen('')
+  const [open, setOpen] = useState(false)
+  const close = () => setOpen(false)
   // The last task stays after the agent stops, so that what it did is not missed.
   const last = state.prompts.at(-1)
   const todo = comments.filter((c) => !c.implemented)
@@ -68,22 +67,11 @@ export function Activity({ state, act, comments, missing, screen, selected, onSh
           {call ? callText(call) : t('live.empty')}
         </span>
         <span className="muted when">{ago()}</span>
-        {/* The brief belongs to a project. */}
-        {state.path && (
-          <button
-            className="ghost"
-            title={t('context.brief')}
-            aria-label={t('context.brief')}
-            onClick={() => setOpen('brief')}
-          >
-            📋
-          </button>
-        )}
         <button
           className="ghost"
           title={t('live.history')}
           aria-label={t('live.history')}
-          onClick={() => setOpen('history')}
+          onClick={() => setOpen(true)}
         >
           🕘
         </button>
@@ -100,12 +88,7 @@ export function Activity({ state, act, comments, missing, screen, selected, onSh
         )}
         {todo.map((c) => card(c, onShow))}
       </div>
-      {open === 'brief' && (
-        <Dialog title={t('context.brief')} onClose={close}>
-          <Brief state={state} act={act} />
-        </Dialog>
-      )}
-      {open === 'history' && (
+      {open && (
         <Dialog title={t('live.history')} onClose={close}>
           {!past.length && <p className="muted">{t('live.empty')}</p>}
           {past.map((entry) =>

@@ -17,6 +17,7 @@ export const en = {
     create: 'Create',
   },
   tabs: {
+    brief: 'Brief',
     stats: 'Statistics',
     screens: 'Screens',
     tokens: 'Tokens',
@@ -160,6 +161,7 @@ export const en = {
     system: 'Design system',
   },
   intro: {
+    brief: 'What the project is, for whoever picks it up.',
     projectComponents: 'The components this project has.',
     screens: 'Use each screen, follow the steps, and say what should change.',
     stats: 'When agents worked on the project, and how much.',
@@ -232,6 +234,7 @@ export const en = {
     changed: 'Changed by someone else while you were typing',
   },
   live: {
+    history: 'History',
     resolved: 'implemented',
     working: 'Working on',
     done: 'Just finished',

@@ -30,18 +30,21 @@ export function PromptEntry({ record, steps, open }: Props) {
       <p className="request">{record.prompt}</p>
       {/* What is being worked on shows its files; the calls, which grow long, stay folded. */}
       {open && files}
-      <details className="muted">
-        <summary>
-          {record.files.length ? t('live.files', { count: record.files.length }) : t('context.nothing')}
-          {' · '}
-          {t('context.calls', { count: record.calls.length })}
-        </summary>
-        {!open && files}
-        <hr />
-        {record.calls.toReversed().map((call, i) => (
-          <div key={i}>{callText(call)}</div>
-        ))}
-      </details>
+      {/* A message none of whose calls succeeded has nothing to unfold. */}
+      {record.calls.length > 0 && (
+        <details className="muted">
+          <summary>
+            {record.files.length ? t('live.files', { count: record.files.length }) : t('context.nothing')}
+            {' · '}
+            {t('context.calls', { count: record.calls.length })}
+          </summary>
+          {!open && files}
+          <hr />
+          {record.calls.toReversed().map((call, i) => (
+            <div key={i}>{callText(call)}</div>
+          ))}
+        </details>
+      )}
     </article>
   )
 }

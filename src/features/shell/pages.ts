@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
 import type { PageProps } from '../../api/types.ts'
+import { BriefPage } from '../context/BriefPage.tsx'
 import { ComponentsPage } from '../components/ComponentsPage.tsx'
 import { ProjectComponentsPage } from '../components/ProjectComponentsPage.tsx'
 import { ScreensPage } from '../screens/ScreensPage.tsx'
@@ -25,6 +26,7 @@ export const AREAS = {
   project: {
     screens: page(ScreensPage, 'screens'),
     components: page(ProjectComponentsPage, 'components', 'projectComponents'),
+    brief: page(BriefPage, 'brief'),
     stats: page(StatsPage, 'stats'),
   },
   /** The design system, which projects take a copy of. */

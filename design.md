@@ -7,7 +7,7 @@ Goal: create working screens that share tokens and components, ready to deliver.
 
 The header switches between two areas, each with its own plain row of tabs.
 
-- **Projects** (專案): Screens, Components (of the project), Statistics.
+- **Projects** (專案): Screens, Components (of the project), Brief, Statistics.
 - **Design system** (設計規範): Tokens, Terminology, Components. It needs no project;
   tokens are shown as a specimen sheet, components one variant at a time.
 
@@ -28,8 +28,8 @@ Three columns: where to look, the screen, and what happened.
   something gone are marked. The map only records: it drives nothing, and there is no map page.
 - **Middle:** the screen, as tall as the window, running its own JavaScript.
 - **Right:** what matters now. At the top the last thing an agent did and how long ago (green for a
-  minute; the server sees only tool calls, so not when an agent is thinking or done), with two
-  buttons that open windows: the brief, and the history (every message typed to agents with the files
+  minute; the server sees only tool calls, so not when an agent is thinking or done), with a
+  button that opens a window: the history (every message typed to agents with the files
   it changed, and implemented comments, in one line of time, newest first: a comment stands where it was
   taken). The same minute puts ● before the browser tab's
   title and a green dot on its icon, for the open project. Below, the message being worked on (執行中), which
@@ -54,7 +54,7 @@ So that a project can be picked up again, by the same person or someone else.
 - The copies of the design system that a new project is given are not listed.
 - It appears on the Screens page with the first call and grows with each one.
 - The brief is a few hundred words: the product, its users, decisions and reasons, what is left.
-  Agents keep it current with `update_brief`, people edit it on the Screens page.
+  Agents keep it current with `update_brief`, people edit it on the project's Brief tab.
 - `get_context` returns the brief and the latest messages with their files.
 - Kept in `.map/` (`brief.md`, `prompts.json`), so it is not part of downloads. There is no
   login: anyone who can open the app can read what was typed.
@@ -208,7 +208,8 @@ checked and downloaded with that copy, so a change to the system touches no proj
   did call, with how often; hovering one names the projects (`get_other_tool_use`).
   `list_projects` is left out: it belongs to no project and is not recorded.
 - Clicking a bar (a tool or a file) or a failure lists beside the board the messages that led to
-  it, the newest first, each with what it answered and how many such calls it made. With a date or hour
+  it, the newest first, each shown as on the Screens page: what it answered, the files it changed and
+  every tool it called. With a date or hour
   chosen, its messages are listed without a pick. Over all time there is no list without one;
   picking again or ✕ lets it go.
 - Counted from every record of the project (`get_activity`), so only what agents did through MCP.
@@ -233,7 +234,7 @@ checked and downloaded with that copy, so a change to the system touches no proj
   design system gave it are two tabs), and one variant
   in its own frame, on a dotted background that tells the component from the page. It is annotated exactly like a screen: the same floating toolbar (Annotate,
   Freeze, Reload), width bars, shortcut keys and comment box, and the same right column: what agents
-  are doing, the brief and history windows, the comments still to do, and the `/loop` command. There are no state buttons: a state is
+  are doing, the history window, the comments still to do, and the `/loop` command. There are no state buttons: a state is
   reached by using the component and freezing it. Each variant has its own link.
 
 ### Agents (MCP)
