@@ -17,8 +17,7 @@ interface Props {
 
 export function ScreenList({ state, act, active, editable, onOpen, children }: Props) {
   const { t } = useTranslation()
-  const unresolved = (screen: string) =>
-    state.comments.filter((c) => c.screen === screen && c.status !== 'resolved').length
+  const unresolved = (screen: string) => state.comments.filter((c) => c.screen === screen && !c.implemented).length
 
   return (
     <nav>

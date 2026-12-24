@@ -1,20 +1,19 @@
 import { useTranslation } from 'react-i18next'
-import type { PromptRecord, Round } from '../../../shared/types.ts'
+import { useCallText } from './callText.ts'
+import type { Interaction, PromptRecord } from '../../../shared/types.ts'
 
 interface Props {
   record: PromptRecord
-  rounds: Round[]
+  /** The steps of the guide, to name the ones calls were about. */
+  steps: Interaction[]
   /** Shows the files without being asked. */
   open?: boolean
-  /** Told when the link to its version is followed. */
-  onLeave?: () => void
 }
 
 /** One message typed to an agent, and what came of it. */
-export function PromptEntry({ record, rounds, open, onLeave }: Props) {
+export function PromptEntry({ record, steps, open }: Props) {
   const { t, i18n } = useTranslation()
-  /** The number people see of the version that holds a saved one. */
-  const version = rounds.find((r) => record.version && record.version > r.base && record.version <= r.end)?.number
+  const callText = useCallText(steps)
 
   const files = record.files.map((file) => (
     <div key={file} className="file">
@@ -26,15 +25,8 @@ export function PromptEntry({ record, rounds, open, onLeave }: Props) {
     <article className="entry said">
       <p className="muted when">
         {new Date(record.time).toLocaleString(i18n.language, { dateStyle: 'short', timeStyle: 'short' })}
-        {version && (
-          <>
-            {' · '}
-            <a href="#history" onClick={onLeave}>
-              v{version}
-            </a>
-          </>
-        )}
       </p>
+      {record.replyingTo && <p className="asked">{record.replyingTo}</p>}
       <p className="request">{record.prompt}</p>
       {/* What is being worked on shows its files; the calls, which grow long, stay folded. */}
       {open && files}
@@ -47,9 +39,7 @@ export function PromptEntry({ record, rounds, open, onLeave }: Props) {
         {!open && files}
         <hr />
         {record.calls.toReversed().map((call, i) => (
-          <div key={i}>
-            {t(`context.tool.${call.tool}` as 'context.tool.update_file', call.tool)} {call.target}
-          </div>
+          <div key={i}>{callText(call)}</div>
         ))}
       </details>
     </article>

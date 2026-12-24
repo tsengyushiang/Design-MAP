@@ -7,7 +7,6 @@ import type { PreviewMessage } from '../../components/Preview.tsx'
 import { featurePath } from '../shell/screenLink.ts'
 import { Activity } from './Activity.tsx'
 import { Composer } from './Composer.tsx'
-import { Drafts } from './Drafts.tsx'
 import { FirstHint } from './FirstHint.tsx'
 import { HandOff } from './HandOff.tsx'
 import { ScreenList } from './ScreenList.tsx'
@@ -80,10 +79,7 @@ export function ScreensPage({ state, act, revision }: PageProps) {
   const aboutStep = map.interactions.find((i) => i.id === about)
   const current = map.interactions.find((i) => i.id === step && i.from === active.id)
   const perStep = new Map(
-    map.interactions.map((i) => [
-      i.id,
-      state.comments.filter((c) => c.step === i.id && c.status !== 'resolved').length,
-    ]),
+    map.interactions.map((i) => [i.id, state.comments.filter((c) => c.step === i.id && !c.implemented).length]),
   )
 
   return (
@@ -149,14 +145,6 @@ export function ScreensPage({ state, act, revision }: PageProps) {
         >
           {map.screens.length === 1 && !state.comments.length && <FirstHint project={state.name} />}
         </Activity>
-        <Drafts
-          act={act}
-          comments={state.comments.filter((c) => c.status === 'draft')}
-          missing={missing}
-          screen={active.id}
-          selected={marking.selected?.at.id}
-          onShow={showComment}
-        />
         <div className="dock">
           <Composer
             {...marking.composer}

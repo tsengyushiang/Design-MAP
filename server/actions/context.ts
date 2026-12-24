@@ -13,7 +13,7 @@ function context() {
   return {
     project: path.basename(root),
     brief: prompts.readBrief(root),
-    prompts: recent.map(({ time, prompt, files }) => ({ time, prompt, files })),
+    prompts: recent.map(({ time, prompt, replyingTo, files }) => ({ time, prompt, replyingTo, files })),
   }
 }
 
@@ -23,6 +23,12 @@ export const contextActions = {
     {},
     context,
     agent,
+  ),
+  // For the charts of the app: every message, where the state holds only the latest.
+  get_activity: define('Every tool call made for the project', {}, () =>
+    prompts
+      .listPrompts(current())
+      .flatMap((r) => r.calls.map(({ time, tool, files = [] }) => ({ time, tool, message: r.id, files }))),
   ),
   update_brief: define(
     'Replace the brief of the project (Markdown, a few hundred words): what the product is, who it is for, decisions and their reasons, what is left to do',

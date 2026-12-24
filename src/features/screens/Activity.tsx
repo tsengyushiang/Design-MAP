@@ -5,6 +5,7 @@ import type { PageProps } from '../../api/types.ts'
 import { useActivity } from '../../api/useActivity.ts'
 import { Dialog } from '../../components/Dialog.tsx'
 import { Brief } from './Brief.tsx'
+import { useCallText } from './callText.ts'
 import { CommentCard } from './CommentCard.tsx'
 import { PromptEntry } from './PromptEntry.tsx'
 
@@ -18,16 +19,18 @@ interface Props extends Pick<PageProps, 'state' | 'act'> {
   children?: ReactNode
 }
 
+const short = { dateStyle: 'short', timeStyle: 'short' } as const
+
 /** What an agent is doing now and what is still to do. The brief and the past open in a window. */
 export function Activity({ state, act, missing, screen, selected, onShow, children }: Props) {
   const { t, i18n } = useTranslation()
   const { call, seconds, busy } = useActivity(state.prompts)
+  const callText = useCallText(state.map.interactions)
   const [open, setOpen] = useState<'' | 'brief' | 'history'>('')
   const close = () => setOpen('')
   // The last task stays after the agent stops, so that what it did is not missed.
   const last = state.prompts.at(-1)
-  const given = state.comments.filter((c) => c.status !== 'draft')
-  const todo = given.filter((c) => c.status !== 'resolved')
+  const todo = state.comments.filter((c) => !c.implemented)
 
   const card = (c: Comment, show: (comment: Comment) => void) => (
     <CommentCard
@@ -35,18 +38,24 @@ export function Activity({ state, act, missing, screen, selected, onShow, childr
       act={act}
       comment={c}
       selected={c.screen === screen && c.elementId === selected}
-      missing={
-        c.screen === screen && c.status !== 'resolved' && missing.some((m) => m.split(', ').includes(c.id.slice(1)))
-      }
+      missing={c.screen === screen && !c.implemented && missing.some((m) => m.split(', ').includes(c.id.slice(1)))}
       onShow={show}
     />
   )
+
+  // One line of time, newest first: messages when they were sent, comments when they were done.
+  const past = [
+    ...state.prompts.map((record) => ({ time: record.time, record })),
+    ...state.comments
+      .filter((c) => c.implemented)
+      .map((comment) => ({ time: comment.resolvedAt ?? comment.time ?? '', comment })),
+  ].toSorted((a, b) => b.time.localeCompare(a.time))
 
   const ago = () => {
     if (!call) return ''
     if (seconds < 60) return t('live.seconds', { count: seconds })
     if (seconds < 3600) return t('live.minutes', { count: Math.floor(seconds / 60) })
-    return new Date(call.time).toLocaleString(i18n.language, { dateStyle: 'short', timeStyle: 'short' })
+    return new Date(call.time).toLocaleString(i18n.language, short)
   }
 
   return (
@@ -54,9 +63,7 @@ export function Activity({ state, act, missing, screen, selected, onShow, childr
       <div className={busy ? 'live busy' : 'live'}>
         <span className="pulse" />
         <span className="doing" role="status">
-          {call
-            ? `${t(`context.tool.${call.tool}` as 'context.tool.update_file', call.tool)} ${call.target ?? ''}`
-            : t('live.empty')}
+          {call ? callText(call) : t('live.empty')}
         </span>
         <span className="muted when">{ago()}</span>
         <button
@@ -81,7 +88,7 @@ export function Activity({ state, act, missing, screen, selected, onShow, childr
         {last ? (
           <>
             <p className="muted task-label">{t(busy ? 'live.working' : 'live.done')}</p>
-            <PromptEntry key={last.id} record={last} rounds={state.rounds} open />
+            <PromptEntry key={last.id} record={last} steps={state.map.interactions} open />
           </>
         ) : (
           <p className="muted">{t('live.idle')}</p>
@@ -95,20 +102,27 @@ export function Activity({ state, act, missing, screen, selected, onShow, childr
       )}
       {open === 'history' && (
         <Dialog title={t('live.history')} onClose={close}>
-          {!state.prompts.length && !given.length && <p className="muted">{t('live.empty')}</p>}
-          {/* The newest first. */}
-          {state.prompts.toReversed().map((record) => (
-            <PromptEntry key={record.id} record={record} rounds={state.rounds} onLeave={close} />
-          ))}
-          {given
-            .filter((c) => c.status === 'resolved')
-            .toReversed()
-            .map((c) =>
-              card(c, (comment) => {
-                close()
-                onShow(comment)
-              }),
-            )}
+          {!past.length && <p className="muted">{t('live.empty')}</p>}
+          {past.map((entry) =>
+            'record' in entry ? (
+              <PromptEntry
+                key={entry.record.id}
+                record={entry.record}
+
+                steps={state.map.interactions}
+              />
+            ) : (
+              <div key={entry.comment.id} className="entry">
+                <p className="muted">
+                  {entry.time && new Date(entry.time).toLocaleString(i18n.language, short)} {t('live.resolved')}
+                </p>
+                {card(entry.comment, (comment) => {
+                  close()
+                  onShow(comment)
+                })}
+              </div>
+            ),
+          )}
         </Dialog>
       )}
     </>

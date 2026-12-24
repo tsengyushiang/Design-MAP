@@ -2,7 +2,6 @@ import { z } from 'zod'
 import { config } from '../config.ts'
 import * as comments from '../services/comments.ts'
 import * as history from '../services/history.ts'
-import { startRestore } from '../services/rounds.ts'
 import { current, isOpen } from '../services/workspace.ts'
 import { define, optional, text } from './define.ts'
 
@@ -21,12 +20,12 @@ const store = (id: string) => (comments.isComponentComment(id) ? config.systemDi
 
 export const reviewActions = {
   list_comments: define(
-    'Change requests on the open project and on components',
+    'Change requests on the open project and on components that were taken already. To take the waiting ones and do them, use get_prompt',
     {},
     (_, source) =>
-      [...(isOpen() ? comments.listComments(current()) : []), ...comments.componentComments(config.systemDir)].filter(
-        // What is still being reviewed is not for agents yet.
-        (c) => source !== 'mcp' || c.status !== 'draft',
+      [...(isOpen() ? comments.listComments(current()) : []), ...comments.listComments(config.systemDir)].filter(
+        // Agents receive a request only by taking it, which is what makes it count as done.
+        (c) => source !== 'mcp' || c.status === 'resolved',
       ),
     agent,
   ),
@@ -55,24 +54,21 @@ export const reviewActions = {
         : comments.addComment(current(), a),
     agent,
   ),
-  submit_comments: define('Give reviewed requests to agents', { ids: z.array(z.string()) }, (a) =>
-    a.ids.forEach((id) => comments.updateComment(store(id), id, { status: 'open' })),
-  ),
   update_comment: define('Edit a request', { id: text, comment: text }, (a) =>
     comments.updateComment(store(a.id), a.id, { comment: a.comment }),
   ),
   // Not for agents: only the person who wrote a request says that it is done.
-  update_comment_status: define('Set a request to draft, open, sent or resolved', { id: text, status: text }, (a) =>
+  update_comment_status: define('Set a request to open or resolved', { id: text, status: text }, (a) =>
     comments.updateComment(store(a.id), a.id, { status: a.status }),
   ),
   delete_comment: define('Delete a request', { id: text }, (a) => comments.deleteComment(store(a.id), a.id)),
   get_prompt: define(
-    'Take the comments the user has submitted: the text of all of them, which are then marked sent. Do them all',
+    'Take the comments the user has written: the text of all of them, which then count as done. So do every one of them',
     { ids },
     (a, source) => {
       const root = isOpen() ? current() : null
       // Looking and finding nothing is no error for an agent that checks now and then.
-      if (source === 'mcp' && !a.ids?.length && !comments.submitted(root, config.systemDir).length) {
+      if (source === 'mcp' && !a.ids?.length && !comments.waiting(root, config.systemDir).length) {
         return 'No comments are waiting'
       }
       return comments.getPrompt(root, config.systemDir, a.ids, source !== 'mcp')
@@ -91,9 +87,7 @@ export const reviewActions = {
     'Restore a version as a new one',
     { number },
     (a) => {
-      const before = history.listVersions(current()).at(-1)?.number ?? 1
       history.restore(current(), a.number)
-      startRestore(current(), before, a.number)
     },
     agent,
   ),

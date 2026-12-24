@@ -4,21 +4,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { unzipSync } from 'fflate'
-import {
-  addComment,
-  deleteComment,
-  getPrompt,
-  listComments,
-  updateComment,
-  withHandled,
-} from '../server/services/comments.ts'
+import { addComment, getPrompt, listComments, updateComment } from '../server/services/comments.ts'
 import { resolveInside } from '../server/lib/files.ts'
 import { commit, compare, listVersions, restore, versionSummaries, zipFolder } from '../server/services/history.ts'
 import * as map from '../server/services/map.ts'
 import * as base from '../server/services/project.ts'
 import { defaultBase, defaultTokens } from '../server/services/templates.ts'
 import { diffLines } from '../server/lib/diff.ts'
-import { listRounds } from '../server/services/rounds.ts'
 import * as screens from '../server/services/screens.ts'
 import { insert, mentioned, remove } from '../src/features/screens/placeholders.ts'
 import { parseTerms, readTerminology, saveTerminology } from '../server/services/terminology.ts'
@@ -28,11 +20,6 @@ const project = { ...base, ...screens, ...map, ...tokens }
 
 /** A design system with no comments of its own. */
 const none = fs.mkdtempSync(path.join(os.tmpdir(), 'map-none-'))
-
-/** A comment that is already submitted, as most tests here need it. */
-function submit(root: string, input: Parameters<typeof addComment>[1]) {
-  updateComment(root, addComment(root, input).id, { status: 'open' })
-}
 
 function newProject() {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'map-')), 'demo')
@@ -102,48 +89,20 @@ test('reports problems with a code and its values', () => {
 test('tells the agent which element a request should look like', () => {
   const root = newProject()
   const elementId = idOf(root, 'button')
-  submit(root, { screen: 'home', elementId, comment: 'Match it', reference: 'el-standard' })
+  addComment(root, { screen: 'home', elementId, comment: 'Match it', reference: 'el-standard' })
   assert.match(getPrompt(root, none), /Match the element: data-map-id="el-standard"/)
 })
 
-test('flags requests an agent has worked on', () => {
+test('counts a request as done once taken, until it is reopened', () => {
   const root = newProject()
   commit(root, 'original')
-  const elementId = idOf(root, 'button')
-  const handled = () => withHandled(root, listComments(root), listVersions(root)).map((c) => !!c.handled)
-  submit(root, { screen: 'home', elementId, comment: 'Rename it' })
-  assert.deepEqual(handled(), [false])
-  write(root, home(root).replace('>Primary button<', ' data-map-rev="r1">Save<'))
-  commit(root, 'mcp')
-  assert.deepEqual(handled(), [true])
-  // A new request that reuses the ID is not taken for done.
-  deleteComment(root, 'r1')
-  submit(root, { screen: 'home', elementId, comment: 'Something else' })
-  assert.deepEqual(handled(), [false])
-})
-
-test('sends a rejected change again until the agent redoes it', () => {
-  const root = newProject()
-  commit(root, 'original')
-  const handled = () => !!withHandled(root, listComments(root), listVersions(root))[0].handled
-  const agentWrites = (label: string) => {
-    write(root, home(root).replace(/(<button[^>]*?)( data-map-rev="r1")?>[^<]*</, `$1 data-map-rev="r1">${label}<`))
-    commit(root, 'mcp')
-  }
-  submit(root, { screen: 'home', elementId: idOf(root, 'button'), comment: 'Rename it' })
-  agentWrites('Save')
-  assert.equal(handled(), true)
-
-  updateComment(root, 'r1', { status: 'resolved' })
+  addComment(root, { screen: 'home', elementId: idOf(root, 'button'), comment: 'Rename it' })
+  getPrompt(root, none)
+  assert.equal(listComments(root)[0].status, 'resolved')
+  assert.ok(listComments(root)[0].resolvedAt)
   updateComment(root, 'r1', { status: 'open' })
-  assert.equal(handled(), false)
+  assert.equal(listComments(root)[0].resolvedAt, undefined)
   assert.match(getPrompt(root, none), /Request r1/)
-  agentWrites('Keep')
-  assert.equal(handled(), true)
-
-  updateComment(root, 'r1', { comment: 'Call it Store' })
-  assert.equal(handled(), false)
-  assert.equal(listComments(root)[0].status, 'open')
 })
 
 test('records versions, compares and restores them', () => {
@@ -151,9 +110,9 @@ test('records versions, compares and restores them', () => {
   commit(root, 'original')
   assert.equal(commit(root, 'app'), null)
   const id = idOf(root, 'button')
-  submit(root, { screen: 'home', elementId: id, comment: 'Rename it' })
+  addComment(root, { screen: 'home', elementId: id, comment: 'Rename it' })
   assert.match(getPrompt(root, none), /Request r1/)
-  assert.equal(listComments(root)[0].status, 'sent')
+  assert.equal(listComments(root)[0].status, 'resolved')
   write(root, home(root).replace('>Primary button<', ' data-map-rev="r1">Save<'))
   commit(root, 'mcp')
   assert.deepEqual(listVersions(root).at(-1)?.requests, ['r1'])
@@ -206,22 +165,18 @@ test('shows the changed lines with a little context', () => {
   assert.deepEqual(diffLines(before, before), [])
 })
 
-test('starts a version when new requests are sent, not when they are copied again', () => {
+test('copies a request again after it was taken', () => {
   const root = newProject()
   commit(root, 'original')
-  submit(root, { screen: 'home', comment: 'Add a page' })
+  addComment(root, { screen: 'home', comment: 'Add a page' })
   getPrompt(root, none)
-  getPrompt(root, none, ['r1'])
-  const rounds = listRounds(root)
-  assert.equal(rounds.length, 2)
-  assert.deepEqual(rounds[1].requests, [{ id: 'r1', screen: 'home', text: 'Add a page' }])
   assert.match(getPrompt(root, none, ['r1']), /About: the whole screen/)
 })
 
 test('tells the agent which elements the places in a request are', () => {
   const root = newProject()
   const refs = [{ id: idOf(root, 'button'), screen: 'home', label: '1 Primary' }]
-  submit(root, { screen: 'home', comment: 'Move [1 Primary] up', refs })
+  addComment(root, { screen: 'home', comment: 'Move [1 Primary] up', refs })
   const prompt = getPrompt(root, none)
   assert.match(prompt, /^Project: .+ \(pass it as "project"/)
   assert.match(prompt, /\[1 Primary\] is data-map-id="el-[0-9a-f]+" in features\/home\/home\.html/)

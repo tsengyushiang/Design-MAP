@@ -12,9 +12,10 @@ const INSTRUCTIONS = `Design MAP: screens people can use and comment on. Project
 JavaScript.
 
 Every call carries "prompt": what the user typed last, word for word and complete. It is the record
-people read later, so never shorten, translate or reword it. Call get_context first: it returns the
+people read later, so never shorten, translate or reword it. With it goes "replyingTo": the question or
+suggestions of yours that it answers, or "" if it answers none. Call get_context first: it returns the
 brief and the latest messages about the project.
-The user writes comments on the screens and submits them: get_prompt takes them. A result may carry a
+The user writes comments on the screens: get_prompt takes them. A result may carry a
 notice that some arrived: follow it. The person watches the brief while you work: call
 update_brief as soon as something is decided or left open.
 
@@ -41,14 +42,14 @@ const tools = () =>
     .filter(([, action]) => action.mcp)
     .map(([name, action]) => ({ name, description: action.description, inputSchema: schema(name, action.input) }))
 
-/** Says, along with a result, that comments were submitted since the agent last heard. */
+/** Says, along with a result, that comments were added since the agent last heard. */
 function notices(name: string, args: unknown) {
   const project = (args as { project?: unknown } | undefined)?.project
   if (typeof project !== 'string' || /^(get_prompt|list_comments|delete_project)$/.test(name)) return []
   const dir = projectRoot(config.dataDir, project)
   const count = isProject(dir) ? announce(dir, config.systemDir) : 0
   if (!count) return []
-  const text = `Notice: the user submitted ${count} comment(s). If you are checking for comments, take them with get_prompt and do them all. If you are in the middle of another request, do not take your next step yet: ask the user whether to do the comments first.`
+  const text = `Notice: the user added ${count} comment(s). If you are checking for comments, take them with get_prompt and do them all. If you are in the middle of another request, do not take your next step yet: ask the user whether to do the comments first.`
   return [{ type: 'text', text }]
 }
 
@@ -61,7 +62,12 @@ function schema(name: string, input: z.ZodObject) {
       "The user's latest message, word for word and complete, not a summary. The same on every call made for it",
   }
   const project = { type: 'string', description: 'Name of the project this call is for' }
-  const added = { prompt, ...(projectArgument(name) === 'project' && { project }) }
+  const replyingTo = {
+    type: 'string',
+    description:
+      'What you had said that this message answers: your question or suggestions, in your own words as the user saw them. A "yes" or "the second one" means nothing without it. Empty string only when the message answers nothing you said',
+  }
+  const added = { prompt, replyingTo, ...(projectArgument(name) === 'project' && { project }) }
   return {
     ...json,
     properties: { ...added, ...json.properties },

@@ -51,8 +51,7 @@ and system pages (`#system/tokens`). The system area previews files under `/prev
 Plain files, no database. `DATA_DIR` holds one folder per project (with its `.map/` history),
 `.system/` for the design system and `.current`, the open project.
 
-`services/history.ts` saves the files on every change; `services/rounds.ts` groups those saves into
-the versions people see, one per prompt sent. `lib/diff.ts` compares lines for the system history.
+`services/history.ts` saves the files on every change. `lib/diff.ts` compares lines for the system history.
 
 ## Preview
 

@@ -8,7 +8,7 @@ Mark up working HTML designs, align with your design system, and generate prompt
 
 | Area | Purpose |
 |---|---|
-| **Projects** (專案) | Screens (use them, follow the steps, comment, then submit the comments for agents to take) and History (one version per prompt). Screens also shows what agents are doing, every message typed to them with the files it changed, and the brief. |
+| **Projects** (專案) | Screens (use them, follow the steps, comment) and Statistics (charts of tool calls and files changed over time). Screens also shows what agents are doing, every message typed to them with the files it changed, and the brief. |
 | **Design system** (設計規範) | Tokens, Terminology, Components (one variant at a time) and History, shared by all projects. |
 
 ```

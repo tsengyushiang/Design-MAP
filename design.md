@@ -7,12 +7,12 @@ Goal: create working screens that share tokens and components, ready to deliver.
 
 The header switches between two areas, each with its own plain row of tabs.
 
-- **Projects** (專案): Screens, History.
+- **Projects** (專案): Screens, History, Statistics.
 - **Design system** (設計規範): Tokens, Terminology, Components, History. It needs no project;
   tokens are shown as a specimen sheet, components one variant at a time.
 
 A visible "New project" button sits in the header. The project menu switches projects and deletes
-the open one, with its screens, comments and history, after a confirmation.
+the open one, with its screens and comments, after a confirmation.
 
 People review and ask; agents make the changes to screens. There are no buttons to add screens, to set
 what a click does, to place components or to edit an element: those are asked for in a comment.
@@ -30,9 +30,10 @@ Three columns: where to look, the screen, and what happened.
 - **Right:** what matters now. At the top the last thing an agent did and how long ago (green for a
   minute; the server sees only tool calls, so not when an agent is thinking or done), with two
   buttons that open windows: the brief, and the history (every message typed to agents with the files
-  it changed, newest first, and resolved comments). The same minute puts ● before the browser tab's
+  it changed, and implemented comments, in one line of time, newest first: a comment stands where it was
+  taken). The same minute puts ● before the browser tab's
   title and a green dot on its icon, for the open project. Below, the message being worked on (執行中), which
-  stays as the last one (剛完成) after the agent stops, and the submitted comments not yet resolved; then those under review and the comment box.
+  stays as the last one (剛完成) after the agent stops, and the comments not yet implemented; then the comment box.
 - **Mark interactions** (標示互動), in the screen's toolbar, frames every element of the screen that
   has a step, so that what can be done there is seen at once.
 
@@ -45,11 +46,13 @@ So that a project can be picked up again, by the same person or someone else.
 - The unit is one message a person typed to an agent. The server only sees tool calls, so every
   tool takes `prompt`, the message word for word, and refuses without it. Calls in a row with the
   same message are one record, unless two hours lie between them.
+- A short answer ("好") says nothing alone, so every call also takes `replyingTo`: what the agent
+  had said that the message answers, or an empty string. It is shown above the message, in the
+  history window and in `get_context`. The same words answering something else are a new record.
 - A record holds the message and what the server saw: every tool call with what it was about, and
   the files changed. The words are as the agent passed them on.
 - The copies of the design system that a new project is given are not listed.
 - It appears on the Screens page with the first call and grows with each one.
-- The first change a message makes starts a version in the project's history, named by the message.
 - The brief is a few hundred words: the product, its users, decisions and reasons, what is left.
   Agents keep it current with `update_brief`, people edit it on the Screens page.
 - `get_context` returns the brief and the latest messages with their files.
@@ -121,7 +124,8 @@ not to a project. Every project must follow them.
 ### Screens
 
 - A screen is a feature: `features/<name>/` with its HTML, CSS and JS. The list shows every one; its
-  menu renames, duplicates and deletes it.
+  menu renames it. Screens are added and deleted by asking an agent (`create_screen`, `delete_screen`),
+  not in the app.
 - Links to the tokens, base styles and the components a page uses are added by the server.
 - Links between features are ordinary relative links, so they work from `index.html` too.
 
@@ -155,21 +159,33 @@ not to a project. Every project must follow them.
 - Pointing at more places needs no symbol: once something is written, clicking an element puts
   `[1 <label>]` at the cursor and marks the element ① on screen. The prompt says which element each one
   is. The list under the box shows them; hovering frames the element and ✕ removes it.
-- Only people mark a comment resolved; agents have no tool for it.
-- Two stages. A new comment is **under review** (審閱中), listed apart above the comment box, and no
-  agent sees it, so writing does not interrupt one at work. **Submit** hands over all of them.
-- An agent takes submitted comments with `get_prompt`, which marks them sent and starts a version in
-  the history. Nothing to copy; copying the text stays for agents without MCP.
+- A comment is sent as it is added; there is no review step. It shows one of three states:
+  **waiting** (等待抓取), **taken** (已抓取, as soon as an agent fetches it with `get_prompt` or its
+  text is copied) and **implemented** (已實作: an element on its screen got the comment's
+  `data-map-rev` in a later save; for a component, the component has a newer version). One that is
+  not implemented stays beside the screen. A taken one can be sent again (再送一次). A card has icons to show, send again and delete (after a
+  confirmation); a comment is not edited, but deleted and written anew. Agents have no
+  tool to set a state.
 - MCP cannot wake an idle agent. The page offers a `/loop` command that makes Claude Code look every
   5 minutes while it is open, and do all it finds.
-- An agent at work is told once, with the result of its next call, that comments were submitted. It
+- An agent at work is told once, with the result of its next call, that comments were added. It
   is to ask the user whether to do them before taking its next step.
 
 
-### Project history
-- A version is one round: the requests in a prompt and everything that changed until the next
-  prompt. The card lists the requests and what changed; Compare shows before and after.
-- The first version is the project before any request. Saves in between are kept but not listed.
+### Saves
+- The project is saved on every change, out of sight: it is how the files a message changed are
+  known, and an agent can bring an earlier save back (`restore_version`). There is no version history
+  page for projects.
+
+### Statistics
+- When agents worked on the open project: the number of messages, tool calls and files changed, then
+  column charts (Recharts) of tool calls and of files changed, by date or by time of day, in the browser's
+  local time. A file counts once in each column. The same numbers are in a table below.
+- Which tools were called how often, and which files were changed most often (one for each call
+  that changed it; the 10 most, the rest in a list).
+- Laid out as one board that fits the window: the totals, the two rankings side by side, then the
+  two charts over time.
+- Counted from every record of the project (`get_activity`), so only what agents did through MCP.
 
 ### System history
 

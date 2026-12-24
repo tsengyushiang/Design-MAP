@@ -20,7 +20,7 @@ const write = (file: string, content: string) => {
   fs.writeFileSync(at(file), content)
 }
 const agent = <T = unknown>(action: string, args: object = {}) =>
-  runAction(action, { prompt: 'test', project: 'test', ...args }, 'mcp') as T
+  runAction(action, { prompt: 'test', replyingTo: '', project: 'test', ...args }, 'mcp') as T
 
 const screen = (body: string) =>
   `<!doctype html><html><head><link rel="stylesheet" href="../styles/tokens.css"><link rel="stylesheet" href="../styles/components.css"></head><body>${body}</body></html>\n`

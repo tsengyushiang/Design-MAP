@@ -3,7 +3,6 @@ import path from 'node:path'
 import type { PromptRecord } from '../../shared/types.ts'
 import { readJson, writeAtomic, writeJson } from '../lib/files.ts'
 import { diffFiles, listVersions, versionRoot } from './history.ts'
-import { listRounds, startRound } from './rounds.ts'
 import { isSystemFile } from './system.ts'
 
 /**
@@ -28,15 +27,25 @@ export const writeBrief = (root: string, brief: string) => writeAtomic(briefFile
 export const latestVersion = (root: string) => listVersions(root).at(-1)?.number ?? 0
 
 /** Adds one call, and what it changed since the version before it, to the message it came from. */
-export function recordCall(root: string, prompt: string, tool: string, target: string | undefined, before: number) {
+export function recordCall(
+  root: string,
+  { prompt, replyingTo }: { prompt: string; replyingTo: string },
+  tool: string,
+  { target, label }: { target?: string; label?: string },
+  before: number,
+) {
   const records = listPrompts(root)
   const now = new Date()
   const last = records.at(-1)
   const lastUsed = last && Date.parse(last.calls.at(-1)?.time ?? last.time)
+  // The same short answer to another question is another message.
+  const same =
+    last?.prompt === prompt && (!replyingTo || !last.replyingTo || last.replyingTo === replyingTo.slice(0, 4000))
   const record =
-    last && last.prompt === prompt && now.getTime() - lastUsed! < IDLE
+    last && same && now.getTime() - lastUsed! < IDLE
       ? records.pop()!
       : { id: `p${now.getTime().toString(36)}`, time: now.toISOString(), prompt, calls: [], files: [] as string[] }
+  if (replyingTo) record.replyingTo = replyingTo.slice(0, 4000)
   const after = latestVersion(root)
   // A new project is given copies of the design system: nobody asked for those changes.
   const copies = /^(create_project|import_project)$/.test(tool)
@@ -45,17 +54,16 @@ export function recordCall(root: string, prompt: string, tool: string, target: s
   ).filter((name) => !copies || !isSystemFile(name))
   record.calls = [
     ...record.calls,
-    { time: now.toISOString(), tool, ...(target && { target }), ...(changed.length && { files: changed }) },
+    {
+      time: now.toISOString(),
+      tool,
+      ...(target && { target }),
+      ...(label && { label }),
+      ...(changed.length && { files: changed }),
+    },
   ].slice(-300)
   if (changed.length) {
-    // A message starts a version of its own in the history, with its first change to a project
-    // that was already there.
-    if (!record.versioned && before) {
-      if (listRounds(root).at(-1)?.base !== before) startRound(root, before, [{ id: '', screen: '', text: prompt }])
-      record.versioned = true
-    }
     record.files = [...new Set([...record.files, ...changed])].sort()
-    record.version = after
   }
   writeJson(file(root), [...records, record])
 }

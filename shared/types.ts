@@ -85,6 +85,8 @@ export interface Comment {
   id: string
   /** When it was made. Comments of earlier releases have none. */
   time?: string
+  /** When it was marked done. */
+  resolvedAt?: string
   /** The screen, or empty for a comment on a component. */
   screen: string
   elementId: string
@@ -107,14 +109,14 @@ export interface Comment {
   version: number
   viewport: string
   comment: string
-  /** `draft` is under review by its writer: agents see it once it is submitted, as `open`. */
+  /** `open` until an agent takes it, then `resolved`. */
   status: string
-  /** An agent has been told that it was submitted. */
+  /** The screen or component shows the change. Not stored. */
+  implemented?: boolean
+  /** An agent has been told of it. */
   told?: boolean
   /** data-map-id of an element the change should look like. */
   reference?: string
-  /** An agent has marked an element with this request since it was made. Not stored. */
-  handled?: boolean
 }
 
 export interface Version {
@@ -210,7 +212,6 @@ export interface State {
   componentComments: Comment[]
   components: ComponentInfo[]
   versions: Version[]
-  rounds: Round[]
   /** The brief of the open project, and what was typed to agents about it. */
   brief: string
   prompts: PromptRecord[]
@@ -222,14 +223,12 @@ export interface PromptRecord {
   time: string
   /** As the agent passed it on. */
   prompt: string
+  /** What the agent had said that the message answers: a "yes" means nothing without it. */
+  replyingTo?: string
   /** Every tool call made for it. */
   calls: ToolCall[]
   /** The files that changed. */
   files: string[]
-  /** The last saved version it led to. */
-  version?: number
-  /** It has its own version in the history. */
-  versioned?: boolean
 }
 
 export interface ToolCall {
@@ -237,6 +236,8 @@ export interface ToolCall {
   tool: string
   /** The file, screen, component or token it was about. */
   target?: string
+  /** What the target is, in words, where its ID says nothing. */
+  label?: string
   files?: string[]
 }
 
@@ -250,21 +251,12 @@ export interface FileDiff {
   lines: DiffLine[]
 }
 
-export interface RoundRequest {
-  id: string
-  screen: string
-  text: string
-}
-
-export interface Round {
-  number: number
+/** A tool call as the charts count it. */
+export interface ActivityCall {
   time: string
-  requests: RoundRequest[]
-  /** The number of the version this one brought back. */
-  restored?: number
-  /** The saved versions the round starts from and ends at. */
-  base: number
-  end: number
+  /** The record of the message it was made for. */
+  message: string
+  tool: string
   files: string[]
 }
 

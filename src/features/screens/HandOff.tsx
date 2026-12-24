@@ -12,18 +12,13 @@ interface Props {
   project: string
 }
 
-/**
- * Comments stay under review until they are submitted here; only then can an agent take them,
- * on its own through MCP or as text pasted to it.
- */
+/** How comments no agent has taken yet reach one: on its own through MCP, or as text pasted to it. */
 export function HandOff({ act, comments, project }: Props) {
   const { t } = useTranslation()
   const { notify } = useFeedback()
   /** Text that could not be copied, to be copied by hand. */
   const [shown, setShown] = useState('')
-  const drafts = comments.filter((c) => c.status === 'draft')
-  // What the agent has already worked on is waiting for the user, not for the agent.
-  const waiting = comments.filter((c) => !c.handled && c.status === 'open')
+  const waiting = comments.filter((c) => c.status === 'open')
 
   const copy = async (text: string) => {
     try {
@@ -35,12 +30,6 @@ export function HandOff({ act, comments, project }: Props) {
     }
   }
 
-  const submit = async () => {
-    if ((await act('submit_comments', { ids: drafts.map((c) => c.id) })) !== undefined) {
-      notify(t('handOff.submitted', { count: drafts.length }))
-    }
-  }
-
   const copyPrompt = async () => {
     const prompt = await act<string>('get_prompt', { ids: waiting.map((c) => c.id) })
     if (prompt) await copy(prompt)
@@ -49,12 +38,6 @@ export function HandOff({ act, comments, project }: Props) {
   return (
     <div className="handoff">
       {shown && <textarea aria-label={t('handOff.prompt')} readOnly rows={6} value={shown} />}
-      {drafts.length > 0 && (
-        <button className="primary wide" onClick={submit}>
-          {t('handOff.submit', { count: drafts.length })}
-        </button>
-      )}
-      {waiting.length > 0 && <p className="muted">{t('handOff.waiting', { count: waiting.length })}</p>}
       <div className="row">
         {waiting.length > 0 && (
           <button className="ghost" onClick={copyPrompt}>

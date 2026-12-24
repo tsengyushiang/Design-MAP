@@ -87,16 +87,11 @@ Rules:
 
 A request about the whole screen says `About: the whole screen` instead of an element.
 
-### Version history and compare
+### Saves
 
 - One line, no branches. A version covers the whole project.
-- What people see is one version per round: it starts when new requests are sent (copying sent
-  ones again starts none) and holds everything that changed until the next. It lists the requests,
-  what changed, and offers Compare, Restore and Download. Stored in `.map/rounds.json`.
 - Underneath, the files are saved on each change, only if content differs, with number, time,
   source and request IDs (`list_versions`).
-- Compare: changed elements are highlighted in the preview, removed ones are listed.
-- Requests whose `data-map-rev` is not found are listed as not changed yet.
 - Restoring adds a new version to the list, marked with the one it came from. Components are not restored: every version uses the current ones.
 - Any version can be viewed with "Compare", and downloaded.
 
@@ -109,7 +104,6 @@ is a folder of its own, `.system`, with its own history.
   comments.json     all comments
   brief.md          design brief of the project
   prompts.json      messages typed to agents, the calls made for them and the files changed
-  rounds.json       one entry per prompt sent: time, save it started from, requests
   versions/
     1/              full copy of the project files
       meta.json     number, time, source, request IDs

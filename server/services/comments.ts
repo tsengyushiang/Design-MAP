@@ -1,19 +1,22 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { STATES, STATUSES } from '../../shared/constants.ts'
-import type { Comment, CommentRef, Frozen, Interaction, Locator, Version } from '../../shared/types.ts'
+import type { Comment, CommentRef, Frozen, Interaction, Locator } from '../../shared/types.ts'
 import { AppError } from '../lib/errors.ts'
 import { readJson, writeJson } from '../lib/files.ts'
 import { attr, bodyElements, textOf } from '../lib/html.ts'
 import { parsePage, readIndex, readPart } from './components.ts'
 import { listVersions } from './history.ts'
 import { describeElements, readMap } from './map.ts'
-import { startRound } from './rounds.ts'
 import { screenNames, screenPath } from './screens.ts'
 
 /** Comments on screens are kept by the project, those on components by the design system. */
 const file = (root: string) => path.join(root, '.map', 'comments.json')
-export const listComments = (root: string) => readJson<Comment[]>(file(root), [])
+export const listComments = (root: string) =>
+  // Earlier releases had more stages: under review before, and sent after.
+  readJson<Comment[]>(file(root), []).map((c) =>
+    c.status === 'sent' ? { ...c, status: 'resolved' } : c.status === 'draft' ? { ...c, status: 'open' } : c,
+  )
 const save = (root: string, comments: Comment[]) => writeJson(file(root), comments)
 
 export const isComponentComment = (id: string) => id.startsWith('c')
@@ -88,7 +91,7 @@ export function addComment(root: string, input: NewComment): Comment {
     version: latestVersion(root),
     viewport: input.viewport || '1440x900',
     comment: input.comment.trim(),
-    status: 'draft',
+    status: 'open',
     ...(input.reference && { reference: input.reference }),
     ...(input.refs?.length && { refs: input.refs }),
   }
@@ -131,49 +134,12 @@ export function addComponentComment(system: string, input: NewComponentComment):
     version: readIndex(system)[input.component]?.version ?? 1,
     viewport: input.viewport || '1440x900',
     comment: input.comment.trim(),
-    status: 'draft',
+    status: 'open',
     ...(input.frozen && { frozen: input.frozen }),
     ...(input.refs?.length && { refs: input.refs }),
   }
   save(system, [...comments, comment])
   return comment
-}
-
-/**
- * Flags unresolved requests that an agent has worked on: an element on their screen carries
- * the request ID, and it got it in a version made after the request. The version check keeps
- * a reused ID from matching the mark of a deleted request.
- */
-export function withHandled(root: string, comments: Comment[], versions: Pick<Version, 'number' | 'requests'>[]) {
-  const marks = new Map<string, Set<string | undefined>>()
-  const marksOn = (screen: string) => {
-    let found = marks.get(screen)
-    if (!found) {
-      const page = path.join(root, screenPath(screen))
-      const source = fs.existsSync(page) ? fs.readFileSync(page, 'utf8') : ''
-      found = new Set(bodyElements(source).map((e) => attr(e, 'data-map-rev')))
-      marks.set(screen, found)
-    }
-    return found
-  }
-  return comments.map((c) => {
-    const handled =
-      c.status !== 'resolved' &&
-      c.status !== 'draft' &&
-      marksOn(c.screen).has(c.id) &&
-      versions.some((v) => v.number > c.version && v.requests.includes(c.id))
-    return handled ? { ...c, handled } : c
-  })
-}
-
-/** A component request counts as worked on once the component has a newer version. */
-export function componentComments(system: string): Comment[] {
-  const index = readIndex(system)
-  return listComments(system).map((c) =>
-    c.status !== 'resolved' && c.status !== 'draft' && (index[c.component!]?.version ?? 0) > c.version
-      ? { ...c, handled: true }
-      : c,
-  )
 }
 
 export function updateComment(root: string, id: string, change: { comment?: string; status?: string }) {
@@ -184,15 +150,17 @@ export function updateComment(root: string, id: string, change: { comment?: stri
       throw new AppError('badStatus', { statuses: STATUSES.join(', ') })
     comment.status = change.status
     delete comment.told
+    if (change.status === 'resolved') comment.resolvedAt = new Date().toISOString()
+    else delete comment.resolvedAt
   }
   const text = change.comment?.trim()
   const reworded = !!text && text !== comment.comment
   if (text) comment.comment = text
   // Reopening or rewording asks again: only work done from now on counts as handling it.
-  // Rewording a draft does not submit it.
-  if ((reworded && comment.status !== 'draft') || change.status === 'open') {
+  if (reworded || change.status === 'open') {
     delete comment.told
     comment.status = 'open'
+    delete comment.resolvedAt
     comment.version = comment.component ? (readIndex(root)[comment.component]?.version ?? 1) : latestVersion(root)
   }
   save(root, comments)
@@ -252,7 +220,7 @@ const REMINDER = `Rules:
 - When an interaction is added, changed or removed, update the map (add_interaction, update_interaction, delete_interaction).
 - A new screen: create_screen, link to it, and add its steps. A change to a component: update_component.
 - Use the words in terminology.yaml and the existing tokens and components. Ask before creating new ones.
-- Fix the warnings that writing returns. The user says when a request is done; you cannot.`
+- Fix the warnings that writing returns.`
 
 /** A place in a request about a component. */
 const placed = (r: CommentRef) =>
@@ -264,8 +232,7 @@ export function getPrompt(root: string | null, system: string, ids?: string[], p
   const project = root ? listComments(root) : []
   const shared = listComments(system)
   const all = [...project, ...shared]
-  const asked = ids?.length ? ids.map((id) => find(all, id)) : all.filter((c) => c.status === 'open')
-  const chosen = asked.filter((c) => c.status !== 'draft')
+  const chosen = ids?.length ? ids.map((id) => find(all, id)) : all.filter((c) => c.status === 'open')
   if (!chosen.length) throw new AppError('noOpenRequests')
   const version = root ? latestVersion(root) : 0
   const onScreens = chosen.filter((c) => !c.component)
@@ -284,16 +251,7 @@ export function getPrompt(root: string | null, system: string, ids?: string[], p
     )
   }
 
-  // Sending something new starts a version. Copying sent requests again does not.
   const fresh = chosen.filter((c) => c.status === 'open')
-  if (root && fresh.length) {
-    const requests = fresh.map((c) => ({
-      id: c.id,
-      screen: c.component ? `components/${c.component}` : c.screen,
-      text: c.comment,
-    }))
-    startRound(root, version, requests)
-  }
   for (const [dir, list] of [
     [root, project],
     [system, shared],
@@ -301,7 +259,9 @@ export function getPrompt(root: string | null, system: string, ids?: string[], p
     let changed = false
     for (const c of list) {
       if (!fresh.some((f) => f.id === c.id)) continue
-      c.status = 'sent'
+      // Taken is done: reopening it asks again.
+      c.status = 'resolved'
+      c.resolvedAt = new Date().toISOString()
       changed = true
     }
     if (dir && changed) save(dir, list)
@@ -324,8 +284,8 @@ export function deleteScreenComments(root: string, screen: string) {
   if (kept.length !== comments.length) save(root, kept)
 }
 
-/** Submitted comments no agent has taken yet. */
-export const submitted = (root: string | null, system: string) =>
+/** Comments no agent has taken yet. */
+export const waiting = (root: string | null, system: string) =>
   [...(root ? listComments(root) : []), ...listComments(system)].filter((c) => c.status === 'open')
 
 /** How many of them an agent has not heard of. It hears of each once. */
@@ -339,4 +299,37 @@ export function announce(root: string, system: string): number {
     count += fresh.length
   }
   return count
+}
+
+/**
+ * Says which requests the project shows as carried out: an element on their screen carries the
+ * request ID, and got it in a save made after the request. The check of the save keeps a reused
+ * ID from matching the mark of a deleted request.
+ */
+export function withImplemented(root: string, comments: Comment[]): Comment[] {
+  const versions = listVersions(root)
+  const marks = new Map<string, Set<string | undefined>>()
+  const marksOn = (screen: string) => {
+    let found = marks.get(screen)
+    if (!found) {
+      const page = path.join(root, screenPath(screen))
+      const source = fs.existsSync(page) ? fs.readFileSync(page, 'utf8') : ''
+      found = new Set(bodyElements(source).map((e) => attr(e, 'data-map-rev')))
+      marks.set(screen, found)
+    }
+    return found
+  }
+  return comments.map((c) =>
+    marksOn(c.screen).has(c.id) && versions.some((v) => v.number > c.version && v.requests.includes(c.id))
+      ? { ...c, implemented: true }
+      : c,
+  )
+}
+
+/** A component request counts as carried out once the component has a newer version. */
+export function componentComments(system: string): Comment[] {
+  const index = readIndex(system)
+  return listComments(system).map((c) =>
+    (index[c.component!]?.version ?? 0) > c.version ? { ...c, implemented: true } : c,
+  )
 }

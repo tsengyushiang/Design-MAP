@@ -13,7 +13,7 @@ const place = (c: Comment) => JSON.stringify([c.elementId, c.item, c.key, c.sele
 
 /** One marker per element, listing the numbers of its unresolved comments. */
 export function markers(comments: Comment[]) {
-  const unresolved = comments.filter((c) => c.status !== 'resolved')
+  const unresolved = comments.filter((c) => !c.implemented)
   return [...Map.groupBy(unresolved, place).values()].map((group) => ({
     at: locatorOf(group[0]),
     label: group.map((c) => c.id.slice(1)).join(', '),

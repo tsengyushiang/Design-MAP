@@ -55,7 +55,7 @@ export function ComponentsPage({ state, act, revision }: PageProps) {
           new Map(
             state.components.map((c) => [
               c.name,
-              state.componentComments.filter((x) => x.component === c.name && x.status !== 'resolved').length,
+              state.componentComments.filter((x) => x.component === c.name && !x.implemented).length,
             ]),
           )
         }

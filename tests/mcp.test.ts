@@ -17,13 +17,8 @@ after(() => fs.rmSync(data, { recursive: true, force: true }))
 
 const read = (file: string) => fs.readFileSync(path.join(data, 'shop', file), 'utf8')
 const agent = <T = unknown>(action: string, args: object = {}) =>
-  runAction(action, { prompt: '做一個使用者列表', project: 'shop', ...args }, 'mcp') as T
-/** A comment that is already submitted, as most tests here need it. */
-const comment = (args: object) => {
-  const added = agent<Comment>('add_comment', args)
-  runAction('submit_comments', { ids: [added.id] }, 'app')
-  return added
-}
+  runAction(action, { prompt: '做一個使用者列表', replyingTo: '', project: 'shop', ...args }, 'mcp') as T
+const comment = (args: object) => agent<Comment>('add_comment', args)
 const idOf = (source: string, key: string) =>
   new RegExp(`<[^>]*data-map-key="${key}"[^>]*>`).exec(source)?.[0].match(/data-map-id="([^"]+)"/)?.[1]
 const ids = (source: string) => [...source.matchAll(/data-map-id="([^"]+)"/g)].map((m) => m[1])
@@ -250,14 +245,11 @@ test('gives each copy of a modal its own id', () => {
   assert.ok(twice.warnings.some((w) => /used twice/.test(w)))
 })
 
-test('adds a version to the list when one is restored', () => {
-  const before = getState().rounds.length
+test('brings an earlier save back', () => {
+  const latest = getState().versions.at(-1)!.number
   agent('restore_version', { number: 1 })
-  const rounds = getState().rounds
-  assert.equal(rounds.length, before + 1)
-  assert.equal(rounds.at(-1)!.restored, 1)
-  assert.ok(rounds.at(-1)!.files.length > 0)
-  agent('restore_version', { number: rounds.at(-1)!.base })
+  assert.ok(getState().versions.at(-1)!.number > latest)
+  agent('restore_version', { number: latest })
 })
 
 test('records steps and returns their problems', () => {
@@ -291,16 +283,16 @@ test('takes comments on steps and components, with how to see them again', () =>
     comment: 'Darker',
   })
   assert.equal(onComponent.id, 'c1')
-  assert.ok(agent<Comment[]>('list_comments').some((c) => c.id === 'c1'))
+  // Not listed for agents before it is taken.
+  assert.ok(!agent<Comment[]>('list_comments').some((c) => c.id === 'c1'))
   const prompt = agent<string>('get_prompt', {})
   assert.match(prompt, /About: step i2: click/)
   assert.match(prompt, /Component: components\/button\//)
   assert.match(prompt, /data-map-key/)
   assert.doesNotMatch(prompt, /Do not add JavaScript|never JavaScript/)
   agent('update_component', { name: 'button', css: '.button { color: blue; }\n', summary: 'Blue' })
-  assert.ok(agent<Comment[]>('list_comments').find((c) => c.id === 'c1')!.handled)
+  assert.equal(agent<Comment[]>('list_comments').find((c) => c.id === 'c1')!.status, 'resolved')
   assert.throws(() => agent('update_comment_status', { id: 'c1', status: 'resolved' }), /Unknown action/i)
-  runAction('update_comment_status', { id: 'c1', status: 'resolved' }, 'app')
 })
 
 test('reports everything wrong with a project', () => {
@@ -320,7 +312,6 @@ test('records each message with the calls made for it and the files they changed
   const count = getState().prompts.length
   say('改標題', 'read_file', { file: 'features/about/about.html' })
   assert.deepEqual([last().prompt, last().files, last().calls.length], ['改標題', [], 1])
-  const rounds = getState().rounds.length
   const about = read('features/about/about.html')
   say('改標題', 'update_file', { file: 'features/about/about.html', content: about.replace('About<', 'About us<') })
   say('改標題', 'update_file', { file: 'features/about/about.css', content: 'p { margin: 0; }\n' })
@@ -330,9 +321,6 @@ test('records each message with the calls made for it and the files they changed
     ['read_file', 'update_file', 'update_file'],
   )
   assert.ok(last().files.includes('features/about/about.css'), last().files.join())
-  // One message, one version in the history.
-  assert.equal(getState().rounds.length, rounds + 1)
-  assert.equal(getState().rounds.at(-1)!.requests[0].text, '改標題')
   say('再改一次', 'update_brief', { brief: 'A shop back office.' })
   assert.equal(getState().prompts.length, count + 2)
   const context = say<{ brief: string; prompts: { prompt: string }[] }>('接手', 'get_context')
@@ -341,29 +329,36 @@ test('records each message with the calls made for it and the files they changed
   assert.throws(() => say('看', 'read_file', { file: 'features/home/home.html' }), /no file/)
 })
 
-test('keeps a comment from agents until it is submitted, and tells of it once', () => {
+test('tells an agent once of a new comment, and counts it taken when fetched', () => {
   const call = (name: string, args: object = {}) =>
     (
       handleMcp({
         id: 9,
         method: 'tools/call',
-        params: { name, arguments: { prompt: 'x', project: 'shop', ...args } },
+        params: { name, arguments: { prompt: 'x', replyingTo: '', project: 'shop', ...args } },
       }) as {
         result: { content: { text: string }[] }
       }
     ).result.content.map((c) => c.text)
   call('get_prompt')
   const { id } = runAction('add_comment', { screen: 'about', comment: '字大一點' }, 'app') as { id: string }
-  assert.equal(call('list_files').length, 1)
-  assert.deepEqual(call('get_prompt'), ['No comments are waiting'])
   assert.ok(!call('list_comments')[0].includes('字大一點'))
-  runAction('submit_comments', { ids: [id] }, 'app')
-  assert.match(call('list_files')[1], /submitted 1 comment/)
+  assert.match(call('list_files')[1], /added 1 comment/)
   assert.equal(call('list_files').length, 1)
   assert.match(call('get_prompt')[0], /字大一點/)
+  assert.deepEqual(call('get_prompt'), ['No comments are waiting'])
+  const state = () => getState().comments.find((c) => c.id === id)
+  runAction('open_project', { path: 'shop' }, 'app')
+  assert.deepEqual([state()!.status, !!state()!.implemented], ['resolved', false])
+  const about = read('features/about/about.html')
+  agent('update_file', {
+    file: 'features/about/about.html',
+    content: about.replace('</body>', `<p data-map-rev="${id}">Larger</p></body>`),
+  })
+  assert.equal(state()!.implemented, true)
 })
 
-test('gives the message that made a project its own version', () => {
+test('leaves the copies of the design system out of what a new project changed', () => {
   const made = { prompt: '做一個新系統', project: 'fresh' }
   agent('create_project', { ...made, path: 'fresh' })
   agent('create_screen', { ...made, name: 'login', template: 'form' })
@@ -374,11 +369,20 @@ test('gives the message that made a project its own version', () => {
     files.includes('features/login/login.html') && !files.some((f) => /^(components|styles)\//.test(f)),
     files.join(),
   )
-  assert.deepEqual(
-    getState().rounds.map((r) => r.requests[0]?.text),
-    [undefined, '做一個新系統'],
-  )
   runAction('open_project', { path: 'shop' }, 'app')
+})
+
+test('keeps what a short answer was answering', () => {
+  const answer = (replyingTo: string) => agent('list_files', { prompt: '好', replyingTo })
+  assert.throws(() => agent('list_files', { replyingTo: undefined }), /replyingTo/)
+  const count = getState().prompts.length
+  answer('要把按鈕改大嗎？')
+  answer('要把按鈕改大嗎？')
+  answer('要加搜尋嗎？')
+  assert.equal(getState().prompts.length, count + 2)
+  assert.equal(getState().prompts.at(-1)!.replyingTo, '要加搜尋嗎？')
+  const context = agent<{ prompts: { replyingTo?: string }[] }>('get_context')
+  assert.ok(context.prompts.some((p) => p.replyingTo === '要把按鈕改大嗎？'))
 })
 
 test('fills the words of an inserted copy and says what it added', () => {
@@ -402,7 +406,7 @@ test('changes the project an agent names, whatever the app shows', () => {
   // Making a project does not move the app either, and every call has to name one.
   agent('create_project', { path: 'third' })
   assert.equal(getState().name, 'other')
-  assert.throws(() => runAction('list_files', { prompt: 'x' }, 'mcp'), /Name the project/)
+  assert.throws(() => runAction('list_files', { prompt: 'x', replyingTo: '' }, 'mcp'), /Name the project/)
   assert.throws(() => agent('list_files', { project: 'nowhere' }), /There is no project/)
   runAction('open_project', { path: 'shop' }, 'app')
 })

@@ -70,6 +70,7 @@ const messages = {
   screenComponent:
     'A copy of the component "{{name}}" differs from the design system. Use insert_component or update_component',
   missingKey: '{{file}}: <{{tag}}> "{{text}}" has no data-map-key',
+  replyNeeded: 'Pass in "replyingTo" what you had said that the message answers, or "" if nothing',
   promptNeeded: 'Pass in "prompt" what the user typed, word for word',
   summaryNeeded: 'Say in "summary", in one sentence, what changes in the design system',
   messageNeeded: 'Say what this version changes',

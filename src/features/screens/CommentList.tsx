@@ -20,18 +20,16 @@ export function CommentList({ act, comments, missing = [], empty, selected, onSh
     <>
       <h2 title={t('screens.flow')}>{t('screens.comments')}</h2>
       {!comments.length && <p className="muted">{empty ?? t('screens.noComments')}</p>}
-      {comments
-        .toSorted((a, b) => Number(!!b.handled) - Number(!!a.handled))
-        .map((c) => (
-          <CommentCard
-            key={c.id}
-            act={act}
-            comment={c}
-            selected={c.elementId === selected}
-            missing={c.status !== 'resolved' && missing.some((m) => m.split(', ').includes(c.id.slice(1)))}
-            onShow={onShow}
-          />
-        ))}
+      {comments.map((c) => (
+        <CommentCard
+          key={c.id}
+          act={act}
+          comment={c}
+          selected={c.elementId === selected}
+          missing={!c.implemented && missing.some((m) => m.split(', ').includes(c.id.slice(1)))}
+          onShow={onShow}
+        />
+      ))}
     </>
   )
 }

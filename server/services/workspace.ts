@@ -4,7 +4,7 @@ import type { State } from '../../shared/types.ts'
 import { config } from '../config.ts'
 import { AppError } from '../lib/errors.ts'
 import { writeAtomic } from '../lib/files.ts'
-import { componentComments, listComments, withHandled } from './comments.ts'
+import { componentComments, listComments, withImplemented } from './comments.ts'
 import { listComponents } from './components.ts'
 import { commit, versionSummaries } from './history.ts'
 import { checkScreen, systemRules } from './compliance.ts'
@@ -17,7 +17,6 @@ import { assertProject, isProject, projectRoot } from './project.ts'
 import { hiddenElements, screenNames, screenPath, syncScreens, writeIndex } from './screens.ts'
 import { parseTerms, readTerminology } from './terminology.ts'
 import { readTokens, readYaml } from './tokens.ts'
-import { listRounds } from './rounds.ts'
 import { listPrompts, readBrief } from './prompts.ts'
 
 /** The project that is open. One at a time, shared by the app and agents. */
@@ -263,7 +262,7 @@ export function getState(): State {
   const base = { dataDir: config.dataDir, projects: listProjects(), path: root, ...systemState() }
   if (!root) {
     const map = { start: '', screens: [], interactions: [] }
-    const empty = { violations: {}, hidden: {}, comments: [], versions: [], rounds: [], brief: '', prompts: [] }
+    const empty = { violations: {}, hidden: {}, comments: [], versions: [], brief: '', prompts: [] }
     return { ...base, name: '', map, ...empty }
   }
   const versions = versionSummaries(root)
@@ -273,9 +272,8 @@ export function getState(): State {
     map: describeElements(root, readMap(root)),
     violations: violations(root),
     hidden: hiddenElements(root),
-    comments: withHandled(root, listComments(root), versions),
+    comments: withImplemented(root, listComments(root)),
     versions,
-    rounds: listRounds(root),
     brief: readBrief(root),
     prompts: listPrompts(root).slice(-100),
   }

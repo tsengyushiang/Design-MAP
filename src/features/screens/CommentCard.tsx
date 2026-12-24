@@ -1,10 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { Comment } from '../../../shared/types.ts'
 import type { Act } from '../../api/types.ts'
-import { useFeedback } from '../../components/feedback.ts'
-import { Menu } from '../../components/Menu.tsx'
 import { shorten } from '../../components/text.ts'
-import { ask } from './types.ts'
 
 interface Props {
   act: Act
@@ -15,37 +12,39 @@ interface Props {
   onShow: (comment: Comment) => void
 }
 
+/** Line drawings on a 16 by 16 grid. */
+const ICONS = {
+  show: 'M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8ZM8 9.8a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6Z',
+  again: 'M13.5 8a5.5 5.5 0 1 1-1.6-3.9M12.5 1.5v3h-3',
+  remove: 'M2.5 4h11M6 4V2.5h4V4M4 4l.6 9.5h6.8L12 4M6.8 6.5v4.5M9.2 6.5v4.5',
+}
+
 export function CommentCard({ act, comment, selected, missing, onShow }: Props) {
   const { t } = useTranslation()
-  const { id, status, state, handled } = comment
-  const resolved = status === 'resolved'
-  const { notify } = useFeedback()
+  const { id, status, state } = comment
+  // Waiting to be taken, taken, or to be seen in what was made.
+  const shown = comment.implemented ? 'implemented' : status
 
-  const reject = async () => {
-    if ((await act('update_comment_status', { id, status: 'open' })) !== undefined) notify(t('notice.sendAgain'))
-  }
-
-  const edit = () => {
-    const next = ask(t('screens.editComment'), comment.comment)
-    if (next) void act('update_comment', { id, comment: next })
-  }
+  const button = (icon: keyof typeof ICONS, label: string, onClick: () => void) => (
+    <button className="ghost icon" title={label} aria-label={label} onClick={onClick}>
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d={ICONS[icon]} />
+      </svg>
+    </button>
+  )
 
   return (
     <article
       className={`comment ${status}`}
       aria-current={selected ? 'true' : undefined}
       onClick={(e) => {
-        // Buttons and the menu do their own thing.
-        if (!(e.target as Element).closest('button, details')) onShow(comment)
+        // Buttons do their own thing.
+        if (!(e.target as Element).closest('button')) onShow(comment)
       }}
     >
       <div className="row">
         <span className="badge">{id.slice(1)}</span>
-        {handled ? (
-          <span className="chip handled">{t('screens.handled')}</span>
-        ) : (
-          <span className={`chip ${status}`}>{t(`status.${status}` as 'status.open')}</span>
-        )}
+        <span className={`chip ${shown}`}>{t(`status.${shown}` as 'status.open')}</span>
         {state !== 'default' &&
           state.split(' ').map((s) => (
             <span key={s} className="chip">
@@ -54,6 +53,14 @@ export function CommentCard({ act, comment, selected, missing, onShow }: Props) 
           ))}
         {comment.step && <span className="chip">{t('guide.onStep')}</span>}
         {comment.variant && <span className="chip">{comment.variant}</span>}
+        <span className="actions">
+          {button('show', t('screens.show'), () => onShow(comment))}
+          {status === 'resolved' &&
+            button('again', t('screens.reopen'), () => void act('update_comment_status', { id, status: 'open' }))}
+          {button('remove', t('common.delete'), () => {
+            if (window.confirm(t('screens.confirmRemove'))) void act('delete_comment', { id })
+          })}
+        </span>
       </div>
       <p>{comment.comment}</p>
       <p className="muted">
@@ -65,26 +72,6 @@ export function CommentCard({ act, comment, selected, missing, onShow }: Props) 
       </p>
       {missing && <p className="muted">{t('screens.notOnScreen')}</p>}
       {comment.selector && <p className="muted">{t('screens.inaccurate')}</p>}
-      <div className="row">
-        <button className="ghost" onClick={() => onShow(comment)}>
-          {t('screens.show')}
-        </button>
-        <button
-          className={handled ? 'primary' : undefined}
-          onClick={() => act('update_comment_status', { id, status: resolved ? 'open' : 'resolved' })}
-        >
-          {t(resolved ? 'screens.reopen' : 'screens.resolve')}
-        </button>
-        {handled && <button onClick={reject}>{t('screens.reject')}</button>}
-        <Menu label="⋯" title={t('common.more')}>
-          <button className="item" onClick={edit}>
-            {t('common.edit')}
-          </button>
-          <button className="item danger" onClick={() => act('delete_comment', { id })}>
-            {t('common.delete')}
-          </button>
-        </Menu>
-      </div>
     </article>
   )
 }

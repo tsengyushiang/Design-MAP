@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { config } from '../config.ts'
+import { readMap } from '../services/map.ts'
 import { AppError } from '../lib/errors.ts'
 import { isProject, projectRoot } from '../services/project.ts'
 import { latestVersion, recordCall } from '../services/prompts.ts'
@@ -33,8 +34,10 @@ export const projectArgument = (name: string) => (name === 'list_projects' ? nul
 /** Runs a call of an agent on the project it names, and records it under the message it came from. */
 function runForAgent(name: string, args: unknown, parsed: object, run: () => unknown): unknown {
   const given = (args ?? {}) as Record<string, unknown>
-  const { prompt } = given
+  const { prompt, replyingTo } = given
   if (typeof prompt !== 'string' || !prompt.trim()) throw new AppError('promptNeeded')
+  // Asked for on every call, empty or not, so that an agent has to think of it.
+  if (typeof replyingTo !== 'string') throw new AppError('replyNeeded')
   const argument = projectArgument(name)
   const value = argument ? given[argument] : undefined
   if (argument && (typeof value !== 'string' || !value)) throw new AppError('projectNeeded', { argument })
@@ -44,15 +47,23 @@ function runForAgent(name: string, args: unknown, parsed: object, run: () => unk
 
   return inProject(exists ? dir : null, () => {
     const before = isOpen() ? latestVersion(current()) : null
+    const said = parsed as Record<string, unknown>
+    // Looked up before the call too: a removed step is gone after it.
+    const step = (id: unknown) =>
+      isOpen() && name.endsWith('_interaction') ? readMap(current()).interactions.find((i) => i.id === id) : undefined
+    const removed = step(said.id)
     const result = run()
     if (isOpen()) {
       if (!READS.test(name)) sync(name === 'restore_version' ? 'restore' : 'mcp')
       const root = current()
       // A project made by this very call starts from where it is now.
       const since = before ?? Math.max(0, latestVersion(root) - 1)
-      const said = parsed as Record<string, unknown>
+      const about = removed ?? step((result as { interaction?: { id: string } } | undefined)?.interaction?.id)
       const target = ['file', 'screen', 'name', 'element', 'id'].map((k) => said[k]).find((v) => typeof v === 'string')
-      recordCall(root, prompt, name, target as string | undefined, since)
+      const what = about
+        ? { target: about.id, label: `${about.from}：${about.description || about.elementText || about.trigger}` }
+        : { target: target as string | undefined }
+      recordCall(root, { prompt, replyingTo: replyingTo.trim() }, name, what, since)
     }
     return result
   })

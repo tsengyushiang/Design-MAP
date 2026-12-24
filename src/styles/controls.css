@@ -376,10 +376,6 @@ article[aria-current] {
   background: var(--ui-accent-100);
   color: var(--ui-accent-800);
 }
-.chip.handled {
-  background: var(--ui-accent-600);
-  color: var(--ui-white);
-}
 .badge {
   min-width: 20px;
   margin-left: var(--ui-1);

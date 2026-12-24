@@ -48,10 +48,15 @@ export const designActions = {
   duplicate_screen: define('Copy a screen', { name: text, to: text }, (a) =>
     screens.duplicateScreen(current(), a.name, a.to),
   ),
-  delete_screen: define('Delete a screen', { name: text }, ({ name }) => {
-    screens.deleteScreen(current(), name)
-    deleteScreenComments(current(), name)
-  }),
+  delete_screen: define(
+    'Delete a screen with its files and comments, when the user asks for it',
+    { name: text },
+    ({ name }) => {
+      screens.deleteScreen(current(), name)
+      deleteScreenComments(current(), name)
+    },
+    agent,
+  ),
   set_start: define('Set the first screen', { name: text }, (a) => map.setStart(current(), a.name), agent),
 
   get_map: define(
