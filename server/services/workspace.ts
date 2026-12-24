@@ -3,19 +3,22 @@ import path from 'node:path'
 import type { State } from '../../shared/types.ts'
 import { config } from '../config.ts'
 import { AppError } from '../lib/errors.ts'
-import { readJson, writeAtomic, writeJson } from '../lib/files.ts'
-import { listComments, withHandled } from './comments.ts'
+import { writeAtomic } from '../lib/files.ts'
+import { componentComments, listComments, withHandled } from './comments.ts'
 import { listComponents } from './components.ts'
 import { commit, versionSummaries } from './history.ts'
-import { checkScreens, systemRules } from './compliance.ts'
+import { checkScreen, systemRules } from './compliance.ts'
 import { isSeeded, seedSystem } from './seed.ts'
-import { applySystem, commitSystem, systemVersions, updateProject } from './system.ts'
+import { migrateProject, migrateSystem } from './migrate.ts'
+import { applySystem, commitSystem, normalizeSystem, restoreSystem, systemVersions, updateProject } from './system.ts'
+import { addSummary, clearSummaries, pendingChanges } from './pending.ts'
 import { describeElements, readMap } from './map.ts'
-import { assertProject, projectRoot } from './project.ts'
-import { ensureIds, hiddenElements, templateNames } from './screens.ts'
+import { assertProject, isProject, projectRoot } from './project.ts'
+import { hiddenElements, screenNames, screenPath, syncScreens, writeIndex } from './screens.ts'
 import { parseTerms, readTerminology } from './terminology.ts'
 import { readTokens, readYaml } from './tokens.ts'
 import { listRounds } from './rounds.ts'
+import { listPrompts, readBrief } from './prompts.ts'
 
 /** The project that is open. One at a time, shared by the app and agents. */
 let root: string | null = null
@@ -30,37 +33,71 @@ export function subscribe(listener: () => void) {
 
 export const notify = () => listeners.forEach((listener) => listener())
 
-export const isOpen = () => root !== null
+/**
+ * An agent names the project of every call, so that what the app happens to show never decides
+ * what it changes. Undefined outside such a call.
+ */
+let named: string | null | undefined
+
+const active = () => (named === undefined ? root : named)
+
+export const isOpen = () => active() !== null
 
 export function current(): string {
-  if (!root) throw new AppError('openFirst', {}, 409)
-  return root
+  const dir = active()
+  if (!dir) throw new AppError('openFirst', {}, 409)
+  return dir
+}
+
+/** Runs one call of an agent on the project it named; null when that is not there yet. */
+export function inProject<T>(dir: string | null, run: () => T): T {
+  named = dir
+  try {
+    // What happened while the project was not being watched is recorded first.
+    if (dir && dir !== root) {
+      commit(dir, 'original')
+      sync('external')
+    }
+    return run()
+  } finally {
+    named = undefined
+  }
 }
 
 /** Every project folder the server knows of. */
 export function projectDirs(): string[] {
   const { dataDir } = config
-  const named = dataDir ? listProjects().map((name) => path.join(dataDir, name)) : []
-  return root && !named.includes(root) ? [...named, root] : named
+  const listed = dataDir ? listProjects().map((name) => path.join(dataDir, name)) : []
+  return root && !listed.includes(root) ? [...listed, root] : listed
 }
 
 /**
- * Adds element IDs and records a version if anything changed. Then the copies of the design
- * system are brought up to date, which is a version of its own.
+ * Adds element IDs and links, and records a version if anything changed. Then the copies of the
+ * design system are brought up to date, which is a version of its own.
  */
 export function sync(source: string) {
-  ensureIds(current())
-  commit(current(), source)
-  if (applySystem(config.systemDir, current())) commit(current(), 'system')
+  const project = current()
+  if (migrateProject(project)) commit(project, 'migrate')
+  syncScreens(project, config.systemDir)
+  writeIndex(project)
+  commit(project, source)
+  applySystem(config.systemDir, project)
+  commit(project, 'system')
 }
 
-/** Puts the design system together the first time, and hands it to every project. */
+/**
+ * Puts the design system together the first time, or brings one of an earlier release up to
+ * date, and hands it to every project.
+ */
 export function prepareSystem() {
   const system = config.systemDir
-  if (isSeeded(system)) return
-  const all = projectDirs()
-  const first = all.find((dir) => path.basename(dir) === config.seedProject)
-  seedSystem(system, first ? [first, ...all.filter((dir) => dir !== first)] : all)
+  if (isSeeded(system)) {
+    if (migrateSystem(system)) commitSystem(system, 'migrate')
+  } else {
+    const all = projectDirs()
+    const first = all.find((dir) => path.basename(dir) === config.seedProject)
+    seedSystem(system, first ? [first, ...all.filter((dir) => dir !== first)] : all)
+  }
   publish()
 }
 
@@ -74,17 +111,55 @@ function publish() {
   }
 }
 
-/** Changes the design system, records its version and updates every project. */
-export function changeSystem(source: string, change: (system: string) => void) {
+/** Agents say what they changed, for the person who saves it as a version. */
+export function requireSummary(source: string, summary?: string) {
+  if (source === 'mcp' && !summary?.trim()) throw new AppError('summaryNeeded')
+}
+
+/** Changes the design system and updates every project. It becomes a version when a person saves it. */
+export function changeSystem(source: string, summary: string | undefined, change: (system: string) => void) {
+  requireSummary(source, summary)
   // What the request already wrote to the open project is recorded as its own.
-  if (root) commit(root, source)
+  const dir = active()
+  if (dir) commit(dir, source)
   change(config.systemDir)
-  commitSystem(config.systemDir, source)
+  normalizeSystem(config.systemDir)
+  addSummary(config.systemDir, summary)
   publish()
+}
+
+export function saveSystemVersion(message: string) {
+  if (!message.trim()) throw new AppError('messageNeeded')
+  const pending = pendingChanges(config.systemDir)
+  if (!pending) return
+  commitSystem(config.systemDir, pending.summaries.length ? 'mcp' : 'app', message.trim())
+  clearSummaries(config.systemDir)
+}
+
+/** Goes back to the last saved version. */
+export function discardSystemChanges() {
+  const latest = systemVersions(config.systemDir).at(-1)
+  if (!latest) return
+  restoreSystem(config.systemDir, latest.number)
+  clearSummaries(config.systemDir)
+  publish()
+}
+
+/** An earlier version comes back as a change to be saved. Unsaved changes are not written over. */
+export function restoreSystemVersion(source: string, number: number, summary?: string) {
+  if (pendingChanges(config.systemDir)) throw new AppError('saveFirst', {}, 409)
+  changeSystem(source, summary, (system) => restoreSystem(system, number))
 }
 
 export function openProject(next: string) {
   assertProject(next)
+  // A project an agent makes or names does not take over what the app shows, unless nothing is shown.
+  if (named !== undefined) {
+    named = next
+    commit(next, 'original')
+    sync('map')
+    if (root) return
+  }
   watcher?.close()
   root = next
   commit(root, 'original')
@@ -138,16 +213,7 @@ export function openLast() {
 export function listProjects(): string[] {
   const { dataDir } = config
   if (!dataDir || !fs.existsSync(dataDir)) return []
-  return fs.readdirSync(dataDir).filter((n) => fs.existsSync(path.join(dataDir, n, 'screens')))
-}
-
-const allowedFile = () => path.join(current(), '.map', 'allowed.json')
-const readAllowed = () => readJson<string[]>(allowedFile(), [])
-
-/** Records whether a style variant is accepted as a suggestion to ignore. */
-export function setAllowed(signature: string, allowed: boolean) {
-  const rest = readAllowed().filter((s) => s !== signature)
-  writeJson(allowedFile(), allowed ? [...rest, signature] : rest)
+  return fs.readdirSync(dataDir).filter((n) => !n.startsWith('.') && isProject(path.join(dataDir, n)))
 }
 
 /** A file broken by an outside edit must not take the whole app down. */
@@ -176,24 +242,28 @@ function systemState() {
     terms: orEmpty(() => parseTerms(readTerminology(system))),
     terminologyYaml: readTerminology(system),
     systemVersions: systemVersions(system),
-    systemComponents: [...systemRules(system).components.keys()],
+    systemPending: pendingChanges(system),
+    components: orEmpty(() => listComponents(system, root)),
+    componentComments: componentComments(system),
   }
+}
+
+/** Screen name to what on it goes against the design system. */
+function violations(project: string) {
+  const rules = systemRules(config.systemDir)
+  return Object.fromEntries(
+    screenNames(project).flatMap((name) => {
+      const problems = orEmpty(() => checkScreen(fs.readFileSync(path.join(project, screenPath(name)), 'utf8'), rules))
+      return problems.length ? [[name, problems]] : []
+    }),
+  )
 }
 
 export function getState(): State {
   const base = { dataDir: config.dataDir, projects: listProjects(), path: root, ...systemState() }
   if (!root) {
     const map = { start: '', screens: [], interactions: [] }
-    const empty = {
-      violations: {},
-      hidden: {},
-      templates: [],
-      comments: [],
-      components: [],
-      versions: [],
-      rounds: [],
-      allowed: [],
-    }
+    const empty = { violations: {}, hidden: {}, comments: [], versions: [], rounds: [], brief: '', prompts: [] }
     return { ...base, name: '', map, ...empty }
   }
   const versions = versionSummaries(root)
@@ -201,13 +271,12 @@ export function getState(): State {
     ...base,
     name: path.basename(root),
     map: describeElements(root, readMap(root)),
-    violations: checkScreens(config.systemDir, root),
+    violations: violations(root),
     hidden: hiddenElements(root),
-    templates: templateNames(root),
     comments: withHandled(root, listComments(root), versions),
-    components: listComponents(root),
     versions,
     rounds: listRounds(root),
-    allowed: readAllowed(),
+    brief: readBrief(root),
+    prompts: listPrompts(root).slice(-100),
   }
 }

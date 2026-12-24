@@ -2,111 +2,136 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { AppError } from '../lib/errors.ts'
 import { listFiles, resolveInside, writeAtomic } from '../lib/files.ts'
-import { addIds, applyEdits, attr, bodyElements, setAttribute } from '../lib/html.ts'
-import { readMap, setKind, writeMap } from './map.ts'
+import { addIds, attr, bodyElements } from '../lib/html.ts'
+import { componentNames, syncCopies } from './components.ts'
+import { readMap, writeMap } from './map.ts'
+import { ensureReferences } from './pages.ts'
 import { builtInTemplates, page } from './templates.ts'
 
+/** A screen is a feature: features/<name>/<name>.html, with its own CSS and JS. */
+export const screenPath = (name: string) => `features/${name}/${name}.html`
+
 export const screenNames = (root: string): string[] =>
-  listFiles(root, 'screens')
-    .filter((f) => /^screens\/[^/]+\.html$/.test(f))
-    .map((f) => f.slice(8, -5))
+  listFiles(root, 'features').flatMap((f) => /^features\/([^/]+)\/\1\.html$/.exec(f)?.[1] ?? [])
+
+export function checkName(name: string): string {
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} _-]{0,60}$/u.test(name)) throw new AppError('badName')
+  return name
+}
+
+export const screenFile = (root: string, name: string) => resolveInside(root, screenPath(checkName(name)))
+
+export function readScreen(root: string, name: string): string {
+  const file = screenFile(root, name)
+  if (!fs.existsSync(file)) throw new AppError('screenNotFound', {}, 404)
+  return fs.readFileSync(file, 'utf8')
+}
 
 /** Adds missing element IDs to every screen. IDs are unique in the project. */
 export function ensureIds(root: string) {
   const seen = new Set<string>()
   for (const name of screenNames(root)) {
-    const file = path.join(root, 'screens', `${name}.html`)
-    const source = fs.readFileSync(file, 'utf8')
+    const source = fs.readFileSync(screenFile(root, name), 'utf8')
     const next = addIds(source, seen)
-    if (next !== source) writeAtomic(file, next)
+    if (next !== source) writeAtomic(screenFile(root, name), next)
   }
 }
 
-function checkName(name: string): string {
-  if (!/^[\p{L}\p{N}][\p{L}\p{N} _-]{0,60}$/u.test(name)) {
-    throw new AppError('badName')
+/**
+ * Brings every screen's component copies and links up to date. `previous` holds the demo pages
+ * the copies were made from, when the components have just changed.
+ */
+export function syncScreens(root: string, system: string, previous = new Map<string, string>()) {
+  ensureIds(root)
+  for (const name of screenNames(root)) {
+    const source = fs.readFileSync(screenFile(root, name), 'utf8')
+    const synced = componentNames(system).length ? syncCopies(source, system, previous) : source
+    const next = ensureReferences(synced, root, `features/${name}`, name)
+    if (next !== source) writeAtomic(screenFile(root, name), next)
   }
-  return name
+  ensureIds(root)
 }
 
-export const screenFile = (root: string, name: string) => resolveInside(root, `screens/${checkName(name)}.html`)
+const GENERATOR = '<meta name="generator" content="design-map-index">'
 
-function existing(file: string): string {
-  if (!fs.existsSync(file)) throw new AppError('screenNotFound', {}, 404)
-  return file
-}
-
-function vacant(file: string): string {
-  if (fs.existsSync(file)) throw new AppError('nameUsed')
-  return file
-}
-
-const withoutIds = (source: string) => source.replace(/\s+data-map-(?:id|rev)="[^"]*"/g, '')
-
-/** Screen name to the data-map-ids that start hidden. */
-export function hiddenElements(root: string): Record<string, string[]> {
-  return Object.fromEntries(
-    screenNames(root).map((name) => {
-      const source = fs.readFileSync(path.join(root, 'screens', `${name}.html`), 'utf8')
-      const hidden = bodyElements(source).filter((e) => attr(e, 'hidden') !== undefined)
-      return [name, hidden.flatMap((e) => attr(e, 'data-map-id') ?? [])]
-    }),
+/** The entry point lists the features. One written by hand is left alone. */
+export function writeIndex(root: string) {
+  const file = path.join(root, 'index.html')
+  const current = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
+  if (current && !current.includes(GENERATOR)) return
+  const links = screenNames(root)
+    .map((n) => `      <li><a href="features/${encodeURIComponent(n)}/${encodeURIComponent(n)}.html">${n}</a></li>`)
+    .join('\n')
+  const next = page(
+    path.basename(root),
+    `  <main class="card">\n    <h1>${path.basename(root)}</h1>\n    <ul>\n${links}\n    </ul>\n  </main>`,
+  ).replace(
+    '  <title>',
+    `  ${GENERATOR}\n  <link rel="stylesheet" href="styles/tokens.css">\n  <link rel="stylesheet" href="styles/base.css">\n  <link rel="stylesheet" href="components/card/card.css">\n  <title>`,
   )
+  if (next !== current) writeAtomic(file, next)
 }
 
-/** Sets whether a block is hidden until an interaction shows it. Plain HTML: the hidden attribute. */
-export function setHidden(root: string, screen: string, elementId: string, hidden: boolean) {
-  const file = existing(screenFile(root, screen))
-  const source = fs.readFileSync(file, 'utf8')
-  const element = bodyElements(source).find((e) => attr(e, 'data-map-id') === elementId)
-  if (!element) throw new AppError('elementNotOnScreen', {}, 404)
-  if (element.tagName === 'body') throw new AppError('bodyNotHidden')
-  const present = element.sourceCodeLocation!.attrs?.hidden
-  if (hidden === !!present) return
-  const edit = present
-    ? // The space before the attribute goes with it.
-      { start: present.startOffset - 1, end: present.endOffset, text: '' }
-    : setAttribute(source, element, 'hidden', '')
-  writeAtomic(file, applyEdits(source, [edit]))
+function existing(root: string, name: string): string {
+  const folder = path.dirname(screenFile(root, name))
+  if (!screenNames(root).includes(name)) throw new AppError('screenNotFound', {}, 404)
+  return folder
 }
 
-export const templateNames = (root: string) => [
-  ...Object.keys(builtInTemplates),
-  ...listFiles(root, 'templates').map((f) => f.slice(10, -5)),
-]
-
-export function createScreen(root: string, name: string, kind = 'page', template = 'blank') {
-  const file = vacant(screenFile(root, name))
-  const custom = resolveInside(root, `templates/${checkName(template)}.html`)
-  if (fs.existsSync(custom)) writeAtomic(file, fs.readFileSync(custom, 'utf8'))
-  else if (Object.hasOwn(builtInTemplates, template)) writeAtomic(file, page(name, builtInTemplates[template]))
-  else throw new AppError('templateNotFound', {}, 404)
-  setKind(root, name, kind)
+function vacant(root: string, name: string): string {
+  const folder = path.dirname(screenFile(root, name))
+  if (fs.existsSync(folder)) throw new AppError('nameUsed')
+  return folder
 }
 
-export function saveTemplate(root: string, screen: string, name: string) {
-  if (Object.hasOwn(builtInTemplates, name)) throw new AppError('nameUsed')
-  const source = fs.readFileSync(existing(screenFile(root, screen)), 'utf8')
-  writeAtomic(vacant(resolveInside(root, `templates/${checkName(name)}.html`)), withoutIds(source))
+export function createScreen(root: string, name: string, template = 'blank') {
+  vacant(root, name)
+  if (!Object.hasOwn(builtInTemplates, template)) throw new AppError('templateNotFound', {}, 404)
+  const folder = `features/${name}`
+  writeAtomic(screenFile(root, name), page(name, builtInTemplates[template]))
+  writeAtomic(resolveInside(root, `${folder}/${name}.css`), `/* Styles only this feature uses. */\n`)
+  writeAtomic(resolveInside(root, `${folder}/${name}.js`), `/* Interactions only this feature has. */\n`)
 }
 
+/** The folder's own files are named after it, and its page refers to them. */
+function renameOwnFiles(folder: string, from: string, to: string) {
+  for (const extension of ['html', 'css', 'js']) {
+    const file = path.join(folder, `${from}.${extension}`)
+    if (fs.existsSync(file)) fs.renameSync(file, path.join(folder, `${to}.${extension}`))
+  }
+  const html = path.join(folder, `${to}.html`)
+  const source = fs.readFileSync(html, 'utf8')
+  const next = source.replaceAll(`"${from}.css"`, `"${to}.css"`).replaceAll(`"${from}.js"`, `"${to}.js"`)
+  if (next !== source) writeAtomic(html, next)
+}
+
+/** The copy gets its own IDs, so comments stay with the original. */
 export function duplicateScreen(root: string, name: string, to: string) {
-  const source = fs.readFileSync(existing(screenFile(root, name)), 'utf8')
-  // The copy gets its own IDs, so comments stay with the original.
-  writeAtomic(vacant(screenFile(root, to)), withoutIds(source))
-  setKind(root, to, readMap(root).screens.find((s) => s.id === name)?.kind)
+  const from = existing(root, name)
+  const folder = vacant(root, to)
+  fs.cpSync(from, folder, { recursive: true })
+  renameOwnFiles(folder, name, to)
+  const html = screenFile(root, to)
+  writeAtomic(html, fs.readFileSync(html, 'utf8').replace(/\s+data-map-(?:id|rev)="[^"]*"/g, ''))
 }
 
 export function renameScreen(root: string, name: string, to: string) {
   const map = readMap(root)
-  fs.renameSync(existing(screenFile(root, name)), vacant(screenFile(root, to)))
-  if (map.start === name) map.start = to
-  for (const screen of map.screens) {
-    if (screen.id === name) Object.assign(screen, { id: to, file: `screens/${to}.html` })
+  const from = existing(root, name)
+  const folder = vacant(root, to)
+  fs.renameSync(from, folder)
+  renameOwnFiles(folder, name, to)
+  // Links from other features follow.
+  for (const file of listFiles(root, 'features').filter((f) => /\.(html|js)$/.test(f))) {
+    const full = path.join(root, file)
+    const source = fs.readFileSync(full, 'utf8')
+    const next = source.replaceAll(`../${name}/${name}.html`, `../${to}/${to}.html`)
+    if (next !== source) writeAtomic(full, next)
   }
-  for (const link of map.interactions) {
-    if (link.from === name) link.from = to
-    if (link.to === name) link.to = to
+  if (map.start === name) map.start = to
+  for (const step of map.interactions) {
+    if (step.from === name) step.from = to
+    if (step.to === name) step.to = to
   }
   writeMap(root, map)
 }
@@ -114,9 +139,20 @@ export function renameScreen(root: string, name: string, to: string) {
 export function deleteScreen(root: string, name: string) {
   if (screenNames(root).length === 1) throw new AppError('lastScreen')
   const map = readMap(root)
-  fs.rmSync(existing(screenFile(root, name)))
-  map.screens = map.screens.filter((s) => s.id !== name)
+  fs.rmSync(existing(root, name), { recursive: true })
   map.interactions = map.interactions.filter((i) => i.from !== name && i.to !== name)
   if (map.start === name) map.start = screenNames(root)[0]
   writeMap(root, map)
+}
+
+/** Screen name to the data-map-ids that start hidden. */
+export function hiddenElements(root: string): Record<string, string[]> {
+  return Object.fromEntries(
+    screenNames(root).map((name) => {
+      const hidden = bodyElements(fs.readFileSync(screenFile(root, name), 'utf8')).filter(
+        (e) => attr(e, 'hidden') !== undefined,
+      )
+      return [name, hidden.flatMap((e) => attr(e, 'data-map-id') ?? [])]
+    }),
+  )
 }

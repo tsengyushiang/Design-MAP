@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
+import type { CommentRef } from '../../../shared/types.ts'
 import { useTranslation } from 'react-i18next'
 import { shorten } from '../../components/text.ts'
-import { EMPTY, type Writing } from './placeholders.ts'
+import { mentioned, remove, type Writing } from './placeholders.ts'
 import { elementKind, type Selection } from './types.ts'
 
 interface Props {
@@ -9,34 +10,31 @@ interface Props {
   onWriting: (writing: Writing) => void
   /** What the comment is about. Without it, the whole screen. */
   selected: Selection | null
+  /** What the step it is about asks to be done, if it is about one. */
+  step?: string
+  /** It is a variant of a component that is shown, not a screen. */
+  component?: boolean
   onClear: () => void
-  annotating: boolean
-  /** Lets clicks on the preview fill places. */
-  onPoint: () => void
+  /** Told where the cursor is, which is where a clicked element goes. */
+  onCursor: (at: number) => void
+  /** A place under the pointer, to be shown on the screen. */
+  onHover: (ref: CommentRef | null) => void
   /** Where to continue typing after a place was filled. */
   caret: { at: number } | null
   onSubmit: () => void
 }
 
 /** The one box comments are written in. */
-export function Composer({ writing, onWriting, selected, onClear, annotating, onPoint, caret, onSubmit }: Props) {
+export function Composer(props: Props) {
+  const { writing, onWriting, selected, step, onClear, onCursor, onHover, caret, onSubmit } = props
   const { t } = useTranslation()
   const box = useRef<HTMLTextAreaElement>(null)
-  const pending = EMPTY.test(writing.text)
 
   useEffect(() => {
     if (!caret) return
     box.current?.focus()
     box.current?.setSelectionRange(caret.at, caret.at)
   }, [caret])
-
-  const insert = () => {
-    const { selectionStart: from, selectionEnd: to } = box.current!
-    const text = `${writing.text.slice(0, from)}<>${writing.text.slice(to)}`
-    onWriting({ ...writing, text })
-    onPoint()
-    box.current!.focus()
-  }
 
   return (
     <form
@@ -46,7 +44,14 @@ export function Composer({ writing, onWriting, selected, onClear, annotating, on
         onSubmit()
       }}
     >
-      {selected ? (
+      {step ? (
+        <p className="row">
+          <b>{t('guide.about', { action: step })}</b>
+          <button type="button" className="ghost" aria-label={t('screens.clear')} onClick={onClear}>
+            ✕
+          </button>
+        </p>
+      ) : selected ? (
         <p className="row">
           <span>
             {selected.tag && <b>{t(`element.${elementKind(selected.tag)}`)} </b>}
@@ -56,22 +61,39 @@ export function Composer({ writing, onWriting, selected, onClear, annotating, on
             ✕
           </button>
         </p>
-      ) : (
-        <p className="hint">{t(annotating ? 'screens.selectHint' : 'screens.annotateHint')}</p>
-      )}
+      ) : null}
       <textarea
         ref={box}
-        rows={4}
+        rows={3}
         aria-label={t('screens.comment')}
-        placeholder={t(selected ? 'screens.commentHint' : 'screens.wholeHint')}
+        placeholder={t(
+          selected ? 'screens.commentHint' : props.component ? 'components.wholeHint' : 'screens.wholeHint',
+        )}
         value={writing.text}
         onChange={(e) => onWriting({ ...writing, text: e.target.value })}
+        onSelect={(e) => onCursor(e.currentTarget.selectionStart)}
       />
-      <button type="button" onClick={insert}>
-        &lt;&gt; {t('screens.point')}
-      </button>
-      {pending && <p className="hint">{t('screens.pointNow')}</p>}
-      <button className="primary" disabled={!writing.text.trim() || pending}>
+      {mentioned(writing).length > 0 && (
+        <div className="refs">
+          {mentioned(writing).map((ref) => (
+            <span key={ref.label} className="chip" onMouseEnter={() => onHover(ref)} onMouseLeave={() => onHover(null)}>
+              {ref.label}
+              <button
+                type="button"
+                className="ghost"
+                aria-label={t('common.remove')}
+                onClick={() => {
+                  onHover(null)
+                  onWriting(remove(writing, ref))
+                }}
+              >
+                ✕
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <button className="primary" disabled={!writing.text.trim()}>
         {t('screens.addComment')}
       </button>
     </form>

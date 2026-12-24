@@ -1,12 +1,16 @@
 import type { Comment, VersionChange } from '../../../shared/types.ts'
 
-const SCREEN = /^screens\/([^/]+)\.html$/
+const SCREEN = /^(?:features\/([^/]+)\/|screens\/([^/]+)\.html$)/
 
-export const screenOfFile = (file: string) => SCREEN.exec(file)?.[1]
+export const screenOfFile = (file: string) => {
+  const match = SCREEN.exec(file)
+  return match?.[1] ?? match?.[2]
+}
 
 const KINDS = [
   [/^styles\/tokens\./, 'tokens'],
   [/^styles\//, 'styles'],
+  [/^index\.html$/, 'index'],
   [/^assets\/fonts\//, 'fonts'],
   [/^assets\//, 'assets'],
   [/^components\//, 'components'],

@@ -1,138 +1,273 @@
-/** Lets the app hold a state on screen: `:hover` also matches [data-map-state="hover"]. */
+/** Lets the app hold a state on screen: `:hover` also matches [data-map-state~="hover"]. */
 export const holdStates = (css: string) =>
-  css.replace(
-    /:(hover|focus-visible|focus|active|disabled)(?![\w-])/g,
-    (_all, name: string) => `:is(:${name},[data-map-state="${name.replace('-visible', '')}"])`,
-  )
+  css.replace(/:(hover|focus-visible|focus-within|focus|active|disabled)(?![\w-])/g, (_all, name: string) => {
+    const held = name === 'focus-visible' ? 'focus' : name
+    return `:is(:${name},[data-map-state~="${held}"],[data-map-held~="${held}"])`
+  })
 
-/** The only script that runs in a preview. It is added on the way out and never saved. */
+/**
+ * The script the preview adds, before the scripts of the project. In preview mode the page runs as
+ * it is; while annotating or frozen, events are caught here and never reach the project.
+ * It is added on the way out and never saved.
+ */
 const bridge = () => {
+  interface At {
+    id: string
+    item?: string
+    key?: string
+    selector?: string
+    text?: string
+  }
+  interface Trail {
+    trail: At[]
+    hover?: At
+    focus?: At
+  }
   const send = (message: object) => parent.postMessage({ map: true, ...message }, '*')
-  let mode = 'comment'
-  let actions: { element: string; type: string; targets?: string[] }[] = []
-  // What the file itself hides. Annotating can show all of it.
-  const original = new Set(document.querySelectorAll('body [hidden]'))
+  const host = window as unknown as Record<string, unknown>
+  const query = new URLSearchParams(location.search)
+  let mode = 'preview'
+  let frozen = false
+  let replaying = false
+  let config: Record<string, unknown> = {}
+  let pointed: Element | null = null
+  let pressed: Element | null = null
+  let replayed = 0
+  /** Clicks since the page loaded: how to get here again. */
+  const trail: At[] = []
+
+  // Without an origin there is no storage, but a page opened from a folder has it.
+  for (const name of ['localStorage', 'sessionStorage']) {
+    try {
+      void (host[name] as Storage).length
+    } catch {
+      const data = new Map<string, string>()
+      Object.defineProperty(window, name, {
+        configurable: true,
+        value: {
+          get length() {
+            return data.size
+          },
+          key: (i: number) => [...data.keys()][i] ?? null,
+          getItem: (k: string) => data.get(k) ?? null,
+          setItem: (k: string, v: string) => void data.set(k, String(v)),
+          removeItem: (k: string) => void data.delete(k),
+          clear: () => data.clear(),
+        },
+      })
+    }
+  }
+
+  // While frozen, timers wait: nothing may close what is being looked at.
+  type Timer = (run: unknown, ms?: number, ...args: unknown[]) => number
+  const realTimeout = (host.setTimeout as Timer).bind(window)
+  const realInterval = (host.setInterval as Timer).bind(window)
+  const waiting: (() => void)[] = []
+  const later = (run: unknown, keep: boolean) =>
+    typeof run !== 'function'
+      ? run
+      : (...args: unknown[]) => {
+          if (!frozen) run(...args)
+          else if (keep) waiting.push(() => run(...args))
+        }
+  host.setTimeout = (run: unknown, ms?: number, ...args: unknown[]) => realTimeout(later(run, true), ms, ...args)
+  host.setInterval = (run: unknown, ms?: number, ...args: unknown[]) => realInterval(later(run, false), ms, ...args)
+
+  const clean = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 60)
+  const quoted = (value: string) => `"${CSS.escape(value)}"`
+  const byId = (id: string) => document.querySelector<HTMLElement>(`[data-map-id=${quoted(id)}]`)
+
+  /** Where an element is, so that it can be found again after the page is loaded anew. */
+  const locate = (el: Element): { at: At; el: Element } | null => {
+    const unique = (node: Element) =>
+      document.querySelectorAll(`[data-map-id=${quoted(node.getAttribute('data-map-id')!)}]`).length === 1
+    // A component's page is read by its variant: the elements in it have no IDs of their own.
+    const variant = el.closest('section[data-variant]')
+    let anchor = variant ?? el.closest('[data-map-id]')
+    while (anchor && !variant && !unique(anchor)) anchor = anchor.parentElement?.closest('[data-map-id]') ?? null
+    if (!anchor) return null
+    const id = anchor.getAttribute('data-map-id')!
+    if (anchor === el) return { at: { id }, el }
+    // Made by JavaScript: the static parent, the item and the key.
+    const inside = (selector: string) => {
+      const found = el.closest(selector)
+      return found && found !== anchor && anchor.contains(found) ? found : null
+    }
+    const keyed = inside('[data-map-key]')
+    const row = inside('[data-map-item]')
+    if (keyed || row) {
+      const target = keyed ?? row!
+      const item = row?.getAttribute('data-map-item') ?? undefined
+      const key = keyed?.getAttribute('data-map-key') ?? undefined
+      return { at: { id, item, key, text: clean(target) }, el: target }
+    }
+    const path: string[] = []
+    for (let node: Element = el; node !== anchor; node = node.parentElement!) {
+      const same = [...node.parentElement!.children].filter((c) => c.tagName === node.tagName)
+      path.unshift(`${node.tagName.toLowerCase()}:nth-of-type(${same.indexOf(node) + 1})`)
+    }
+    return { at: { id, selector: `:scope > ${path.join(' > ')}`, text: clean(el) }, el }
+  }
+
+  /** The element a locator names, or nothing. Never another one. */
+  const find = (at: At): HTMLElement | null => {
+    const anchor = byId(at.id)
+    if (!anchor || (!at.item && !at.key && !at.selector)) return anchor
+    let scope = anchor
+    if (at.item) {
+      const row = anchor.querySelector<HTMLElement>(`[data-map-item=${quoted(at.item)}]`)
+      if (!row) return null
+      scope = row
+    }
+    if (at.key) {
+      const match = `[data-map-key=${quoted(at.key)}]`
+      return scope.matches(match) ? scope : scope.querySelector(match)
+    }
+    if (!at.selector) return scope
+    const found = anchor.querySelector<HTMLElement>(at.selector)
+    if (found && (!at.text || clean(found) === at.text)) return found
+    return [...anchor.querySelectorAll<HTMLElement>('*')].find((el) => !!at.text && clean(el) === at.text) ?? null
+  }
+
+  const chain = (el: Element | null) => {
+    const list: Element[] = []
+    for (let node = el; node; node = node.parentElement) list.push(node)
+    return list
+  }
+  const hold = (el: Element, state: string) => {
+    const states = new Set((el.getAttribute('data-map-held') ?? '').split(' ').filter(Boolean))
+    el.setAttribute('data-map-held', [...states.add(state)].join(' '))
+  }
+
+  const freeze = (hovered = pointed, focused = document.activeElement) => {
+    if (frozen) return
+    const focus = focused && focused !== document.body && focused !== document.documentElement ? focused : null
+    for (const el of chain(hovered)) hold(el, 'hover')
+    for (const el of chain(focus)) hold(el, el === focus ? 'focus' : 'focus-within')
+    for (const el of chain(pressed)) hold(el, 'active')
+    document.getAnimations().forEach((a) => a.pause())
+    frozen = true
+    const state = [hovered && 'hover', focus && 'focus', pressed && 'active'].filter(Boolean).join(' ')
+    const how: Trail = { trail: trail.slice(-20) }
+    if (hovered) how.hover = locate(hovered)?.at
+    if (focus) how.focus = locate(focus)?.at
+    send({ type: 'frozen', on: true, state: state || 'default', frozen: how })
+  }
+
+  const release = () => {
+    if (!frozen) return
+    frozen = false
+    document.querySelectorAll('[data-map-held]').forEach((el) => el.removeAttribute('data-map-held'))
+    document.getAnimations().forEach((a) => a.play())
+    waiting.splice(0).forEach((run) => run())
+    send({ type: 'frozen', on: false })
+  }
+
+  const pause = (ms: number) => new Promise((done) => realTimeout(done, ms))
+
+  /** Does again what was done before freezing, then freezes. */
+  const replay = async (how: Trail) => {
+    replaying = true
+    trail.splice(0, trail.length, ...how.trail)
+    for (const at of how.trail) {
+      find(at)?.click()
+      await pause(100)
+    }
+    const hovered = how.hover ? find(how.hover) : null
+    for (const el of chain(hovered).reverse()) {
+      for (const type of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter']) {
+        el.dispatchEvent(new MouseEvent(type, { bubbles: type.endsWith('over') }))
+      }
+    }
+    const focused = how.focus ? find(how.focus) : null
+    focused?.focus()
+    await pause(300)
+    replaying = false
+    freeze(hovered, focused)
+    paint()
+  }
+
+  const annotating = () => !replaying && (mode === 'comment' || frozen)
+  const stop = (event: Event) => {
+    event.stopImmediatePropagation()
+    event.preventDefault()
+  }
+  const listen = (types: string[], run: (event: Event) => void) =>
+    types.forEach((type) => addEventListener(type, run, true))
+
+  listen(['mousedown', 'mouseup', 'pointerdown', 'pointerup'], (event) => {
+    if (event.type === 'mousedown') pressed = event.target as Element
+    if (event.type === 'mouseup') pressed = null
+    if (annotating()) stop(event)
+  })
+  listen(['dblclick', 'contextmenu', 'submit', 'input', 'change', 'touchstart', 'touchend'], (event) => {
+    if (annotating()) stop(event)
+  })
+  listen(['click'], (event) => {
+    const target = event.target as Element
+    const found = target instanceof Element ? locate(target) : null
+    // The project's own clicks, and those done again for a comment, always go through.
+    if (!event.isTrusted) return
+    if (!annotating()) {
+      if (found) trail.push(found.at)
+      return
+    }
+    stop(event)
+    if (!found) return
+    const picked = { at: found.at, tag: found.el.tagName.toLowerCase(), text: clean(found.el) }
+    send({ type: 'select', ...picked, trail: trail.slice(-20) })
+  })
+  // While frozen, the project must not hear that the pointer or the focus left.
+  listen(
+    ['mouseover', 'mouseout', 'mouseenter', 'mouseleave', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave'],
+    (event) => {
+      if (event.type === 'mouseover' && event.target instanceof Element && event.isTrusted) {
+        pointed = event.target
+        frame(event.target)
+      }
+      if (frozen && !replaying) event.stopImmediatePropagation()
+    },
+  )
+  listen(['focus', 'blur', 'focusin', 'focusout'], (event) => {
+    if (frozen && !replaying) event.stopImmediatePropagation()
+  })
+  listen(['keydown', 'keyup'], (event) => {
+    const { key, ctrlKey, metaKey } = event as KeyboardEvent
+    const typing = (event.target as Element).closest?.('input, textarea, select, [contenteditable]')
+    if (annotating() && ['Enter', ' ', 'Escape'].includes(key)) stop(event)
+    if (event.type !== 'keydown' || ctrlKey || metaKey) return
+    if (key === 'F2' || key === 'Escape' || !typing) send({ type: 'key', key })
+  })
+
+  // While annotating, the element under the pointer is framed: a click then takes it.
+  const frame = (element: Element | null) => {
+    document.querySelectorAll('[data-map-hover]').forEach((el) => el.removeAttribute('data-map-hover'))
+    if (!annotating() || !element) return
+    const found = locate(element)
+    found?.el.setAttribute('data-map-hover', '')
+  }
+
+  let original: Element[] = []
   /** Shows a block that has to be seen, and the hidden blocks around it. */
   const reveal = (element: Element | null) => {
-    for (let el = element; el; el = el.parentElement) {
+    for (const el of chain(element)) {
       if (!el.hasAttribute('hidden')) continue
       el.removeAttribute('hidden')
       el.setAttribute('data-map-hidden', '')
     }
   }
-  const byId = (id: string) => document.querySelector<HTMLElement>(`[data-map-id="${CSS.escape(id)}"]`)
 
-  const change = (clicked: string[]) => {
-    const trigger = clicked.find((id) => actions.some((a) => a.element === id))
-    const tab = trigger ? byId(trigger) : null
-    if (tab?.classList.contains('tab')) {
-      for (const el of tab.parentElement!.querySelectorAll(':scope > .tab')) {
-        el.setAttribute('aria-selected', String(el === tab))
-      }
-    }
-    // Hiding first, so that one click can swap one panel for another.
-    for (const type of ['hide', 'show', 'toggle']) {
-      for (const action of actions.filter((a) => a.element === trigger && a.type === type)) {
-        for (const target of action.targets ?? []) {
-          const el = byId(target)
-          if (!el) continue
-          el.hidden = type === 'hide' || (type === 'toggle' && !el.hidden)
-          el.removeAttribute('data-map-hidden')
-        }
-      }
-    }
-  }
-
-  addEventListener(
-    'click',
-    (event) => {
-      event.preventDefault()
-      const chain: Element[] = []
-      for (let el = (event.target as Element).closest('[data-map-id]'); el;) {
-        chain.push(el)
-        el = el.parentElement?.closest('[data-map-id]') ?? null
-      }
-      if (!chain.length) return
-      const blocks = chain.map((el) => ({
-        id: el.getAttribute('data-map-id')!,
-        tag: el.tagName.toLowerCase(),
-        text: (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 60),
-      }))
-      const ids = blocks.map((b) => b.id)
-      if (mode === 'preview') change(ids)
-      send({ ...blocks[0], type: mode === 'preview' ? 'trigger' : 'select', ids, blocks })
-    },
-    true,
-  )
-  addEventListener('submit', (event) => event.preventDefault(), true)
-  // While annotating, the element under the pointer is framed: a click then takes it.
-  const point = (element: Element | null) => {
-    document.querySelectorAll('[data-map-hover]').forEach((el) => el.removeAttribute('data-map-hover'))
-    if (mode === 'comment' && !document.documentElement.hasAttribute('data-map-thumbnail')) {
-      element?.closest('[data-map-id]')?.setAttribute('data-map-hover', '')
-    }
-  }
-  addEventListener('mouseover', (event) => point(event.target as Element))
-  document.documentElement.addEventListener('mouseleave', () => point(null))
-  addEventListener('keydown', (event) => {
-    if ((event.target as Element).closest('input, textarea, select') || event.ctrlKey || event.metaKey) return
-    send({ type: 'key', key: event.key })
-  })
-
-  const audit = () => {
-    const kinds: Record<string, string> = {
-      button: 'button, .button',
-      heading: 'h1, h2, h3',
-      input: 'input, select, textarea',
-      link: 'a',
-      card: '.card',
-    }
-    const items = Object.entries(kinds).flatMap(([kind, selector]) =>
-      [...document.querySelectorAll<HTMLElement>(selector)]
-        .filter((el) => el.dataset.mapId)
-        .map((el) => {
-          const s = getComputedStyle(el)
-          const style = [
-            `background ${s.backgroundColor}`,
-            `color ${s.color}`,
-            `font ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`,
-            `padding ${s.padding}`,
-            `radius ${s.borderRadius}`,
-            `border ${s.borderTopWidth} ${s.borderTopStyle}`,
-          ].join('; ')
-          // Variants are meant to look different, so each is compared only with its own.
-          const variant = [...el.classList].filter((c) => c.startsWith('button-') || c === 'tab')
-          if (el.getAttribute('aria-selected') === 'true') variant.push('selected')
-          return {
-            kind,
-            variant: variant.join(' '),
-            style,
-            id: el.dataset.mapId,
-            text: (el.textContent ?? '').trim().slice(0, 40),
-          }
-        }),
-    )
-    send({ type: 'audit', items })
-  }
-
-  let markers: { id: string; label: string }[] = []
-  /** A thumbnail tells the map where its clickable elements are. */
-  const report = () => {
-    if (!document.documentElement.hasAttribute('data-map-thumbnail')) return
-    const boxes = [...document.querySelectorAll('[data-map-linked]')].flatMap((el) => {
-      const { x, y, width, height } = el.getBoundingClientRect()
-      return width || height ? [{ id: el.getAttribute('data-map-id'), x, y, width, height }] : []
-    })
-    send({ type: 'boxes', boxes })
-  }
-  const draw = () => {
-    report()
+  const badges = (markers: { at: At; label: string }[]) => {
     document.querySelectorAll('.map-marker').forEach((m) => m.remove())
     const placed: DOMRect[] = []
+    const missing: string[] = []
     for (const marker of markers) {
-      const box = byId(marker.id)?.getBoundingClientRect()
-      // A hidden element has no place to put a marker on.
-      if (!box || (!box.width && !box.height)) continue
+      const box = find(marker.at)?.getBoundingClientRect()
+      // A hidden or absent element has no place to put a marker on.
+      if (!box || (!box.width && !box.height)) {
+        missing.push(marker.label)
+        continue
+      }
       const badge = document.createElement('div')
       badge.className = 'map-marker'
       badge.textContent = marker.label
@@ -150,67 +285,125 @@ const bridge = () => {
       }
       placed.push(own)
     }
+    return missing
   }
-  addEventListener('resize', draw)
-  addEventListener('load', draw)
+
+  let told = ''
+  let scrolled = ''
+  const observer = new MutationObserver(() => requestAnimationFrame(() => paint()))
+  /** Marks what the app wants marked. Again whenever the page changes. */
+  const paint = () => {
+    if (!document.body) return
+    observer.disconnect()
+    const names = [
+      'data-map-selected',
+      'data-map-changed',
+      'data-map-picked',
+      'data-map-step',
+      'data-map-state',
+      'data-map-action',
+    ]
+    for (const name of names) document.querySelectorAll(`[${name}]`).forEach((el) => el.removeAttribute(name))
+    for (const el of document.querySelectorAll('[data-map-hidden]')) {
+      el.removeAttribute('data-map-hidden')
+      el.setAttribute('hidden', '')
+    }
+    if (config.reveal) original.forEach(reveal)
+    for (const id of (config.changed as string[]) ?? []) byId(id)?.setAttribute('data-map-changed', '')
+    for (const at of (config.picked as At[]) ?? []) find(at)?.setAttribute('data-map-picked', '')
+    const selected = config.selected ? find(config.selected as At) : null
+    if (selected) {
+      reveal(selected)
+      selected.setAttribute('data-map-selected', '')
+      const state = config.state as string | undefined
+      if (state && state !== 'default') selected.setAttribute('data-map-state', state)
+    }
+    if (config.actions) {
+      for (const { at } of (config.steps as { at: At }[]) ?? []) find(at)?.setAttribute('data-map-action', '')
+    }
+    const step = config.step ? find(config.step as At) : null
+    step?.setAttribute('data-map-step', '')
+    document.querySelectorAll('.map-note').forEach((n) => n.remove())
+    const place = step?.getBoundingClientRect()
+    if (place && (place.width || place.height) && config.note) {
+      const note = document.createElement('div')
+      note.className = 'map-note'
+      note.textContent = config.note as string
+      note.style.top = `${place.bottom + scrollY + 10}px`
+      note.style.left = `${Math.max(8, Math.min(place.left + scrollX, innerWidth - 268))}px`
+      document.body.append(note)
+    }
+    const aim = selected ?? step
+    const wanted = JSON.stringify([config.scroll && config.selected, config.step])
+    if (aim && wanted !== scrolled) {
+      scrolled = wanted
+      aim.scrollIntoView({ block: 'nearest' })
+    }
+    const missing = badges((config.markers as { at: At; label: string }[]) ?? [])
+    // A step whose element cannot be seen yet is reached by the steps before it.
+    const unseen = ((config.steps as { id: string; at: At }[]) ?? []).flatMap(({ id, at }) => {
+      const box = find(at)?.getBoundingClientRect()
+      return box && (box.width || box.height) ? [] : [id]
+    })
+    const report = JSON.stringify({ missing, unseen })
+    if (report !== told) {
+      told = report
+      send({ type: 'located', ...JSON.parse(report) })
+    }
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true })
+  }
+  addEventListener('resize', () => paint())
+  addEventListener('load', () => paint())
 
   addEventListener('message', (event) => {
     if (event.source !== parent || !event.data?.map) return
-    const { selected, state, changed = [], linked = [], audit: wanted, scroll } = event.data
-    const { picked = [] } = event.data
-    const next = event.data.mode ?? mode
-    // What the user opened stays open. Blocks shown only to be annotated are hidden again.
-    for (const el of document.querySelectorAll('[data-map-hidden]')) el.setAttribute('hidden', '')
-    mode = next
-    if (mode !== 'comment') point(null)
-    document.documentElement.toggleAttribute('data-map-thumbnail', !!event.data.thumbnail)
-    actions = event.data.actions ?? []
-    for (const name of [
-      'data-map-selected',
-      'data-map-changed',
-      'data-map-linked',
-      'data-map-picked',
-      'data-map-hidden',
-      'data-map-state',
-    ]) {
-      document.querySelectorAll(`[${name}]`).forEach((el) => el.removeAttribute(name))
-    }
-    for (const id of changed) byId(id)?.setAttribute('data-map-changed', '')
-    for (const id of linked) byId(id)?.setAttribute('data-map-linked', '')
-    for (const id of picked) byId(id)?.setAttribute('data-map-picked', '')
-    if (event.data.reveal) original.forEach(reveal)
-    for (const id of [...changed, ...picked]) reveal(byId(id))
-    const target = selected && byId(selected)
-    reveal(target || null)
-    if (target) {
-      target.setAttribute('data-map-selected', '')
-      if (scroll) target.scrollIntoView({ block: 'center' })
-      if (state && state !== 'default') target.setAttribute('data-map-state', state)
-    }
-    markers = event.data.markers ?? []
-    draw()
-    if (wanted) audit()
+    config = event.data
+    mode = (config.mode as string) ?? mode
+    if (mode !== 'comment' && !frozen) frame(null)
+    const freezing = config.freeze as boolean | undefined
+    const again = config.replay as (Trail & { n: number }) | undefined
+    if (again && again.n !== replayed) {
+      replayed = again.n
+      void replay(again)
+    } else if (freezing && !replaying) freeze()
+    else if (freezing === false) release()
+    paint()
   })
-  send({ type: 'ready' })
+
+  addEventListener('DOMContentLoaded', () => {
+    original = [...document.querySelectorAll('body [hidden]')]
+    // A component's demo page shows one variant, which is what elements in it are found by.
+    const variant = query.get('variant')
+    // Dots behind a component tell it apart from the page it happens to be on.
+    if (variant) document.documentElement.setAttribute('data-map-board', '')
+    for (const section of document.querySelectorAll<HTMLElement>('section[data-variant]')) {
+      section.setAttribute('data-map-id', `v-${section.dataset.variant}`)
+      if (variant && section.dataset.variant !== variant) section.style.display = 'none'
+    }
+    const match = /features\/([^/]+)\/\1\.html$/.exec(location.pathname)
+    send({ type: 'ready', screen: match ? decodeURIComponent(match[1]) : '' })
+  })
 }
 
 const STYLE = `
-[hidden] { display: none !important; }
+[data-map-board] body { min-height: 100vh; box-sizing: border-box; background-image: radial-gradient(circle, rgba(100, 116, 139, 0.35) 1px, transparent 1.5px) !important; background-size: 16px 16px !important; }
 [data-map-hidden] { outline: 2px dashed #94a3b8; outline-offset: 2px; opacity: 0.7; }
 [data-map-hover] { outline: 2px solid #2563eb !important; outline-offset: 1px; box-shadow: inset 0 0 0 100vmax rgba(37, 99, 235, 0.08) !important; cursor: crosshair !important; }
 [data-map-picked] { outline: 3px solid #2563eb !important; outline-offset: 2px; }
 [data-map-selected] { outline: 2px solid #7c3aed !important; outline-offset: 2px; }
+[data-map-action] { outline: 2px dashed #ea580c !important; outline-offset: 2px; }
+[data-map-step] { outline: 3px solid #ea580c !important; outline-offset: 3px; }
 [data-map-changed] { outline: 2px dashed #d97706 !important; outline-offset: 2px; }
-[data-map-linked] { outline: 2px dashed #2563eb !important; outline-offset: 2px; cursor: pointer !important; }
-[data-map-thumbnail] [data-map-linked] { outline: 10px solid #2563eb !important; outline-offset: 4px; }
-[data-map-thumbnail] [data-map-selected] { outline: 16px solid #7c3aed !important; outline-offset: 4px; }
+.map-note { position: absolute; z-index: 2147483646; max-width: 260px; padding: 6px 10px; border-radius: 8px; background: #7c2d12; color: #fff; font: 13px/1.5 system-ui, sans-serif; white-space: pre-wrap; pointer-events: none; }
 .map-marker { position: absolute; z-index: 2147483647; min-width: 20px; padding: 0 4px; border-radius: 10px;
   background: #7c3aed; color: #fff; font: bold 12px/20px system-ui; text-align: center; pointer-events: none; }
 `
 
-export function previewHtml(source: string, nonce: string): string {
+export function previewHtml(source: string): string {
   const html = source.replace(/(<style[^>]*>)([\s\S]*?)(<\/style>)/gi, (_all, a, css, b) => a + holdStates(css) + b)
-  const extra = `<style>${STYLE}</style><script nonce="${nonce}">(${bridge.toString()})()</script>`
-  const at = html.lastIndexOf('</body>')
-  return at < 0 ? html + extra : html.slice(0, at) + extra + html.slice(at)
+  const extra = `<style>${STYLE}</style><script>(${bridge.toString()})()</script>`
+  // First in the head, so that it hears every event before the project does.
+  const head = /<head[^>]*>/i.exec(html)
+  const at = head ? head.index + head[0].length : 0
+  return html.slice(0, at) + extra + html.slice(at)
 }

@@ -7,13 +7,12 @@ export function Violations({ problems }: { problems: Problem[] }) {
   if (!problems.length) return null
   return (
     <details className="violations">
-      <summary>⚠ {t('system.violations', { count: problems.length })}</summary>
+      <summary title={t('system.violationsHint')}>⚠ {t('system.violations', { count: problems.length })}</summary>
       <ul>
         {problems.map((p, i) => (
           <li key={i}>{t(`errors.${p.code}` as 'errors.internal', p.params)}</li>
         ))}
       </ul>
-      <p className="muted">{t('system.violationsHint')}</p>
     </details>
   )
 }

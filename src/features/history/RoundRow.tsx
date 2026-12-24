@@ -36,19 +36,23 @@ export function RoundRow({ act, round, current, compared, clean, onCompare }: Pr
         <>
           <p className="muted">{t('history.asked')}</p>
           <ul>
-            {requests.map((r) => (
-              <li key={r.id}>
-                {r.screen}: {r.text}
+            {requests.map((r, i) => (
+              <li key={r.id || i}>
+                {r.screen && `${r.screen}: `}
+                {r.text}
               </li>
             ))}
           </ul>
         </>
       )}
-      {number > 1 && (
+      {round.restored && <p>{t('history.restoredFrom', { number: round.restored })}</p>}
+      {number > 1 && !(round.restored && !names.length) && (
         <p>{names.length ? t('history.changedNames', { names: names.join(', ') }) : t('history.waiting')}</p>
       )}
       <div className="row">
-        {files.length > 0 && <button onClick={() => onCompare(round)}>{t('history.compare')}</button>}
+        {(files.length > 0 || !current) && (
+          <button onClick={() => onCompare(round)}>{t(files.length ? 'history.compare' : 'history.view')}</button>
+        )}
         {!current && <button onClick={restore}>{t('history.restore')}</button>}
         <a className="button" download href={`/api/download?version=${end}${clean ? '&clean=1' : ''}`}>
           {t('app.download')}

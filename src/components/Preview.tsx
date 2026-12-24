@@ -1,24 +1,34 @@
-import { useEffect, useRef } from 'react'
-import type { Block } from '../../shared/types.ts'
+import { useEffect, useRef, useState, type ComponentPropsWithRef } from 'react'
+import type { Frozen, Locator } from '../../shared/types.ts'
+import { featurePath } from '../features/shell/screenLink.ts'
 
 export interface PreviewMessage {
-  type: 'ready' | 'select' | 'trigger' | 'audit' | 'boxes' | 'key'
-  id: string
-  ids: string[]
-  key: string
-  text: string
+  type: 'ready' | 'select' | 'key' | 'frozen' | 'located'
+  /** The screen the page now shows: links inside it lead to others. */
+  screen: string
+  /** The element that was clicked. */
+  at: Locator
   tag: string
-  /** The clicked element and those around it, innermost first. */
-  blocks: Block[]
-  /** Where the linked elements of a thumbnail are, in its own pixels. */
-  boxes: { id: string; x: number; y: number; width: number; height: number }[]
+  text: string
+  key: string
+  /** Whether the page is frozen, how to get back there and the states held. */
+  on: boolean
+  frozen: Frozen
+  state: string
+  /** Markers whose element is not on screen. */
+  missing: string[]
+  /** Steps whose element cannot be seen on the screen as it is. */
+  unseen: string[]
+  /** Clicks since the page loaded. */
+  trail: Locator[]
   items: { kind: string; variant: string; style: string; id: string; text: string }[]
 }
 
 interface Props {
-  screen: string
+  /** The page to show, inside the project or the design system. */
+  path: string
   revision: number
-  /** A past version of the project, or the design system's own screens. */
+  /** A past version of the project, or the design system's own pages. */
   version?: number | 'system'
   query?: string
   width?: string
@@ -27,9 +37,17 @@ interface Props {
   onMessage?: (message: PreviewMessage) => void
 }
 
-/** A sandboxed screen. `config` tells it what to mark and highlight. */
+const encode = (path: string) => path.split('/').map(encodeURIComponent).join('/')
+
+/** A frame that keeps the address it was made with. */
+function Frame({ start, ...props }: ComponentPropsWithRef<'iframe'> & { start: () => string }) {
+  const [src] = useState(start)
+  return <iframe {...props} src={src} />
+}
+
+/** A sandboxed page running the project's own scripts. `config` tells it what to mark. */
 export function Preview({
-  screen,
+  path,
   revision,
   version,
   query = '',
@@ -42,8 +60,17 @@ export function Preview({
   const ready = useRef(false)
   const latest = useRef({ config, onMessage })
   latest.current = { config, onMessage }
-  const src = `/preview/${version ? `~${version}/` : ''}screens/${encodeURIComponent(screen)}.html${query}`
+  // The page in the frame, which a link in it may have changed.
+  const showing = useRef(path)
+  const [asked, setAsked] = useState(0)
 
+  useEffect(() => {
+    if (path === showing.current) return
+    showing.current = path
+    setAsked((n) => n + 1)
+  }, [path])
+
+  const prefix = version ? `~${version}/` : ''
   const apply = () => frame.current?.contentWindow?.postMessage({ map: true, ...latest.current.config }, '*')
 
   useEffect(() => {
@@ -51,6 +78,7 @@ export function Preview({
       if (event.source !== frame.current?.contentWindow || !event.data?.map) return
       if (event.data.type === 'ready') {
         ready.current = true
+        if (event.data.screen) showing.current = featurePath(event.data.screen)
         apply()
       }
       latest.current.onMessage?.(event.data)
@@ -65,6 +93,14 @@ export function Preview({
   }, [serialized])
 
   return (
-    <iframe key={`${src}:${revision}`} ref={frame} title={title} sandbox="allow-scripts" style={{ width }} src={src} />
+    <Frame
+      // Loaded again only when asked to: a link followed inside keeps the page it led to.
+      key={`${prefix}|${query}|${revision}|${asked}`}
+      ref={frame}
+      title={title}
+      sandbox="allow-scripts allow-forms allow-modals"
+      style={{ width }}
+      start={() => `/preview/${prefix}${encode(showing.current)}${query}`}
+    />
   )
 }

@@ -1,6 +1,6 @@
 # Design MAP
 
-Mark up HTML designs, align with your design system, and generate prompts for AI agents.
+Mark up working HTML designs, align with your design system, and generate prompts for AI agents.
 
 **MAP = Mark, Align, Prompt**
 
@@ -8,8 +8,8 @@ Mark up HTML designs, align with your design system, and generate prompts for AI
 
 | Area | Purpose |
 |---|---|
-| **Projects** (專案) | Screens (preview and comment), History (one version per prompt) and Interaction map. |
-| **Design system** (設計規範) | Tokens, Terminology, Components and History (with line changes), shared by all projects. |
+| **Projects** (專案) | Screens (use them, follow the steps, comment, then submit the comments for agents to take) and History (one version per prompt). Screens also shows what agents are doing, every message typed to them with the files it changed, and the brief. |
+| **Design system** (設計規範) | Tokens, Terminology, Components (one variant at a time) and History, shared by all projects. |
 
 ```
 Draft → Mark → Align → Prompt / MCP → Change (by agent) → Compare → Mark again
@@ -17,8 +17,8 @@ Draft → Mark → Align → Prompt / MCP → Change (by agent) → Compare → 
 
 ## Design system
 
-Tokens (with a description of when to use each), terminology, component styles, shared components
-and fonts belong to the whole app, and every project must follow them. People and agents can change
+Tokens (with a description of when to use each), terminology, base styles, components
+(HTML, CSS and JavaScript) and fonts belong to the whole app, and every project must follow them. People and agents can change
 them; each change is a version and can be undone. See [design.md](design.md#design-system).
 
 ## Principles
@@ -26,8 +26,9 @@ them; each change is a version and can be undone. See [design.md](design.md#desi
 - **No built-in agent.** Agents are external and connect through MCP.
 - **No code required.** People work from the preview and ask in comments; agents change the screens.
   There is no code view, only a download button.
-- **Plain output.** Static HTML and CSS, no JavaScript, ready for front-end implementation. Tabs,
-  panels and messages that appear on click are described in `map.json` and played by the preview.
+- **Deliverable output.** Static HTML, CSS and JavaScript, one folder per feature. The downloaded
+  project works when double-clicked, without Design MAP. `map.json` only records the steps of the
+  usage guide.
 - **Files, no database.**
 - **Two languages.** English and Traditional Chinese.
 

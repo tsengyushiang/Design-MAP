@@ -1,12 +1,11 @@
-/** A full screen around some body content. */
-export const page = (title: string, body: string) => `<!doctype html>
+const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
+
+const document = (title: string, head: string, body: string) => `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${title}</title>
-  <link rel="stylesheet" href="../styles/tokens.css">
-  <link rel="stylesheet" href="../styles/components.css">
+${head}  <title>${escape(title)}</title>
 </head>
 <body>
 ${body}
@@ -14,31 +13,62 @@ ${body}
 </html>
 `
 
-/** Screen templates that every project can use. */
+/** A feature page around some body content. The links to styles and scripts are added for it. */
+export const page = (title: string, body: string) => document(title, '', body)
+
+export interface DemoVariant {
+  id: string
+  title: string
+  template: string
+  /** What the demo needs next to it, such as the button that opens it. */
+  extra: string[]
+}
+
+/** The page that shows a component on its own. */
+export function demoPage(
+  name: string,
+  {
+    description,
+    stateKeys,
+    variants,
+  }: { description: string; stateKeys: Record<string, string>; variants: DemoVariant[] },
+) {
+  const meta = [
+    ...(description ? [`  <meta name="description" content="${escape(description)}">\n`] : []),
+    ...Object.entries(stateKeys).map(([state, key]) => `  <meta name="state:${state}" content="${escape(key)}">\n`),
+  ].join('')
+  const sections = variants
+    .map(
+      (v) =>
+        `  <section data-variant="${escape(v.id)}" data-title="${escape(v.title)}">\n    ${[...v.extra, v.template].join('\n    ')}\n  </section>`,
+    )
+    .join('\n')
+  return document(name, meta, sections)
+}
+
+/** Screen templates of create_screen. */
 export const builtInTemplates: Record<string, string> = {
   blank: `  <main class="card">
     <h1>Untitled</h1>
   </main>`,
   list: `  <main class="card">
     <h1>Users</h1>
-    <button class="button" type="button">Add user</button>
+    <button class="button" type="button" data-map-key="add">Add user</button>
     <table class="table">
       <tr><th>Name</th><th>Email</th></tr>
-      <tr><td>Alex</td><td>alex@example.com</td></tr>
+      <tr data-map-item="alex"><td>Alex</td><td>alex@example.com</td></tr>
     </table>
   </main>`,
   form: `  <main class="card">
     <h1>Add user</h1>
-    <label class="field">Name <input class="input" type="text"></label>
-    <label class="field">Email <input class="input" type="email"></label>
-    <button class="button" type="button">Save</button>
-    <button class="button button-secondary" type="button">Cancel</button>
+    <label class="field">Name <input class="input" type="text" data-map-key="name"></label>
+    <label class="field">Email <input class="input" type="email" data-map-key="email"></label>
+    <button class="button" type="button" data-map-key="save">Save</button>
+    <button class="button button-secondary" type="button" data-map-key="cancel">Cancel</button>
   </main>`,
 }
 
-/** Files of a new project. */
-export const projectFiles: Record<string, string> = {
-  'styles/tokens.css': `:root {
+export const defaultTokens = `:root {
   --color-primary: #2563eb;
   --color-on-primary: #ffffff;
   --color-secondary: #e2e8f0;
@@ -66,8 +96,9 @@ export const projectFiles: Record<string, string> = {
   --radius-medium: 8px;
   --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.12);
 }
-`,
-  'styles/components.css': `/* A hidden block stays hidden whatever class it has. Interactions show it. */
+`
+
+export const defaultBase = `/* A hidden element stays hidden whatever class it has. Scripts show it. */
 [hidden] { display: none !important; }
 
 body {
@@ -86,8 +117,10 @@ h1 {
   font-size: var(--font-size-title);
   font-weight: var(--font-weight-bold);
 }
+`
 
-.card {
+/** The rules of built-in components, written like a single style sheet and then split. */
+export const defaultStyles = `.card {
   padding: var(--space-large);
   border-radius: var(--radius-medium);
   background: var(--color-surface);
@@ -106,12 +139,12 @@ h1 {
 
 .button-secondary { background: var(--color-secondary); color: var(--color-text); }
 .button-danger { background: var(--color-danger); color: var(--color-on-primary); }
-.tab { background: transparent; color: var(--color-muted); }
-.tab[aria-selected="true"] { background: var(--color-primary); color: var(--color-on-primary); }
 .button:hover { filter: brightness(1.1); }
 .button:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px; }
 .button:active { filter: brightness(0.9); }
 .button:disabled { opacity: 0.5; cursor: default; }
+.tab { background: transparent; color: var(--color-muted); }
+.tab[aria-selected="true"] { background: var(--color-primary); color: var(--color-on-primary); }
 
 .field { display: block; margin-bottom: var(--space-medium); }
 .input {
@@ -127,38 +160,116 @@ h1 {
 
 .table { width: 100%; margin-top: var(--space-medium); border-collapse: collapse; }
 .table th, .table td { padding: var(--space-small); border-bottom: 1px solid var(--color-border); text-align: left; }
-`,
-  'screens/home.html': page(
+`
+
+export const modalStyles = `.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: var(--space-medium);
+  overflow: auto;
+  background: rgba(15, 23, 42, 0.5);
+}
+
+.modal-box {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  padding: var(--space-large);
+  border-radius: var(--radius-medium);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.modal-actions { display: flex; justify-content: flex-end; gap: var(--space-small); margin-top: var(--space-medium); }
+`
+
+/** Opens with data-open="<id of the modal>", closes with data-close, the backdrop or Escape. */
+export const modalScript = `(function () {
+  var SELECTOR = '[data-component="modal"]'
+
+  document.addEventListener('click', function (event) {
+    var opener = event.target.closest('[data-open]')
+    if (opener) {
+      var modal = document.getElementById(opener.getAttribute('data-open'))
+      if (modal) modal.hidden = false
+      return
+    }
+    var box = event.target.closest(SELECTOR)
+    if (box && (event.target === box || event.target.closest('[data-close]'))) box.hidden = true
+  })
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return
+    var open = document.querySelectorAll(SELECTOR + ':not([hidden])')
+    if (open.length) open[open.length - 1].hidden = true
+  })
+})()
+`
+
+export const modalVariants: DemoVariant[] = [
+  {
+    id: 'default',
+    title: 'Default',
+    extra: ['<button class="button" type="button" data-open="example-modal" data-map-key="open">Open</button>'],
+    template: `<div class="modal" data-component="modal" id="example-modal" role="dialog" aria-modal="true" hidden>
+      <div class="modal-box">
+        <h2 data-map-prop="title">Title</h2>
+        <div data-map-prop="body"><p>Content</p></div>
+        <div class="modal-actions" data-map-prop="actions"><button class="button button-secondary" type="button" data-close data-map-key="close">Cancel</button></div>
+      </div>
+    </div>`,
+  },
+]
+
+/** How pages and components are written. Given to agents, and kept in each project's README. */
+export const RULES = `Structure
+- index.html is the entry point. Each feature is a folder, features/<name>/, with <name>.html, and
+  <name>.css and <name>.js when it needs them. Every page must work when double-clicked (file://):
+  relative paths only, plain <script> (no type="module"), no fetch().
+- UI used by two or more features is a component, components/<name>/ with <name>.html (a demo page
+  that opens on its own), <name>.css and <name>.js. Every modal uses the modal component: content
+  for one feature goes inside the copy, its code in the feature folder.
+- styles/ holds the design tokens and base.css only. Components, tokens, base.css and terminology
+  are one design system shared by all projects: change them with their own tools, and ask first.
+- A demo page declares variants with <section data-variant="name" data-title="Title">. The element
+  with data-component="<name>", or else the first one, is what pages copy. <meta name="description">
+  says when to use it; <meta name="state:open" content="<data-map-key>"> names a state of its own and
+  the element clicked to reach it.
+- Component JavaScript finds its elements by classes and data-component, never by data-map-*
+  attributes, and works for several copies on one page (use event delegation).
+- Put copies on a page with insert_component. Do not restyle or restructure a copy; fill the parts
+  marked data-map-prop.
+- Interactions are real JavaScript in the project files. No <style> and no style attributes; take
+  values from the tokens, and words from terminology.yaml.
+
+IDs
+- data-map-id is assigned by the server. Never invent one, and keep the ones you find.
+- Give every interactive element (button, link, field, anything with a click handler), and every
+  element a step or comment points at, a data-map-key, unique within its component or feature
+  (e.g. save, cancel). Keep the key when you move or restyle the element. Do not reuse a removed key.
+- HTML built in JavaScript includes data-map-key too. Repeated items (rows, cards) also set
+  data-map-item to a stable value of the data, such as a record ID, never the index. Sample data is
+  the same on every load.
+
+Usage guide (the map)
+- Every interaction has a step: the element (its data-map-key), the trigger, what comes of it, and
+  notes. Update the map whenever interactions are added, changed or removed.
+- After writing, fix the warnings that come back before marking a request as resolved.`
+
+/** Files of a new project. The design system is copied in next to them. */
+export const projectFiles: Record<string, string> = {
+  'features/home/home.html': page(
     'Home',
     `  <main class="card">
     <h1>New project</h1>
     <p>This is the first screen.</p>
-    <button class="button" type="button">Primary button</button>
+    <button class="button" type="button" data-map-key="primary">Primary button</button>
   </main>`,
   ),
-  'README.md': `# Rules for agents
-
-- One HTML file per page or modal, in screens/.
-- Tokens, terminology, component styles and shared components are the design system. All
-  projects share it, and this folder only holds a copy that cannot be edited.
-- Screens link ../styles/tokens.css and ../styles/components.css only. No <style>, no style attributes.
-- Take the wording of buttons, labels and titles from terminology.yaml. Never use a word under "avoid".
-- To change the design system use add_token, update_token, save_tokens, save_terminology,
-  save_styles, create_component or update_component. Every project follows, so ask first.
-  check_screens lists the screens that do not follow it.
-- A tab is <button class="button tab">, with aria-selected="true" on the one shown first.
-- Call list_tokens and read each description before choosing a token: it says when to use it.
-  Give add_token a description, too.
-- Use existing tokens and components. Ask before creating new ones.
-- Plain HTML and CSS only. Do not add JavaScript.
-- A block that only appears after a click (tab panel, accordion, filter panel, message) gets the
-  plain HTML attribute hidden. Connect it with add_interaction, type show, hide or toggle, and the
-  data-map-ids of the blocks in targets. A tab is one show plus one hide on the same element.
-  Do not write JavaScript for it.
-- Keep data-map-id. Set data-map-rev="<request id>" on elements you change or add.
-- Copies of a shared component stay as the component is. Use update_component, not hand edits.
-- In a component, mark content that differs per copy with data-map-prop="<name>".
-`,
+  'README.md': `# Rules for agents\n\n${RULES}\n`,
 }
 
 export const defaultTerminology = `# The words screens use. One entry per idea.

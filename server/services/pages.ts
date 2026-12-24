@@ -1,0 +1,68 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { allElements, applyEdits, attr, bodyElements, classes } from '../lib/html.ts'
+import { componentFile, componentNames, ownedClasses, readPart } from './components.ts'
+
+/**
+ * Feature pages and component demo pages are both two folders deep, so both reach the shared
+ * files with ../../. Every reference is relative: the files work when double-clicked.
+ */
+const STYLES = ['styles/tokens.css', 'styles/base.css']
+
+const resolve = (folder: string, reference: string) => path.posix.join(folder, reference.split(/[?#]/)[0])
+
+/**
+ * Adds the links a page is missing: the tokens, the base styles, the CSS and JS of the
+ * components it uses, and its own. Drops links to shared files that are gone.
+ */
+export function ensureReferences(source: string, project: string, folder: string, name: string): string {
+  const elements = bodyElements(source)
+  const used = new Set(elements.flatMap(classes))
+  const copies = new Set(elements.flatMap((el) => attr(el, 'data-map-component') ?? []))
+  const wanted = componentNames(project).filter(
+    (c) => copies.has(c) || ownedClasses(readPart(project, c, 'css')).some((x) => used.has(x)),
+  )
+  const has = (file: string) => fs.existsSync(path.join(project, file))
+  const ownCss = `${folder}/${name}.css`
+  const ownJs = `${folder}/${name}.js`
+  const css = [...STYLES, ...wanted.map((c) => componentFile(c, 'css'))].filter((f) => f !== ownCss && has(f))
+  const js = wanted.map((c) => componentFile(c, 'js')).filter((f) => f !== ownJs && has(f))
+
+  const all = allElements(source).filter((el) => el.sourceCodeLocation)
+  const links = all.filter((el) => el.tagName === 'link' && /\bstylesheet\b/i.test(attr(el, 'rel') ?? ''))
+  const scripts = all.filter((el) => el.tagName === 'script' && attr(el, 'src') !== undefined)
+  const linked = new Set(links.map((el) => resolve(folder, attr(el, 'href') ?? '')))
+  const loaded = new Set(scripts.map((el) => resolve(folder, attr(el, 'src') ?? '')))
+
+  const gone = [...links, ...scripts].filter((el) => {
+    const target = resolve(folder, attr(el, 'href') ?? attr(el, 'src') ?? '')
+    return /^(styles|components)\//.test(target) && !has(target)
+  })
+  const edits = gone.map((el) => {
+    const { startOffset, endOffset } = el.sourceCodeLocation!
+    return { start: startOffset, end: endOffset + (source[endOffset] === '\n' ? 1 : 0), text: '' }
+  })
+
+  const head = all.find((el) => el.tagName === 'head')
+  const headEnd = head?.sourceCodeLocation?.endTag?.startOffset
+  if (headEnd !== undefined) {
+    const to = (file: string) => (file.startsWith(`${folder}/`) ? path.posix.basename(file) : `../../${file}`)
+    // Before the page's own style sheet, so that the page has the last word.
+    const mine = links.find((el) => resolve(folder, attr(el, 'href') ?? '') === ownCss)
+    const styles = [...css, ...(has(ownCss) ? [ownCss] : [])].filter((f) => !linked.has(f))
+    const shared = styles.filter((f) => f !== ownCss)
+    const tag = (file: string) => `<link rel="stylesheet" href="${to(file)}">\n  `
+    if (mine && shared.length) {
+      const at = mine.sourceCodeLocation!.startOffset
+      edits.push({ start: at, end: at, text: shared.map(tag).join('') })
+    }
+    const late = [
+      ...(mine ? [] : styles.map(tag)),
+      ...[...js, ...(has(ownJs) ? [ownJs] : [])]
+        .filter((f) => !loaded.has(f))
+        .map((f) => `<script src="${to(f)}" defer></script>\n  `),
+    ]
+    if (late.length) edits.push({ start: headEnd, end: headEnd, text: `  ${late.join('').trimEnd()}\n` })
+  }
+  return applyEdits(source, edits)
+}

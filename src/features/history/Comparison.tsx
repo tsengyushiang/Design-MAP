@@ -12,6 +12,7 @@ import {
   screensByChange,
   wholeScreens,
 } from './summary.ts'
+import { featurePath } from '../shell/screenLink.ts'
 
 const LISTED = 3
 
@@ -38,14 +39,15 @@ export function Comparison({ change, number, comments, start, revision }: Props)
   const shown = screen || whole[0] || screens[0]
   const before = side ? side === 'before' : removed.includes(shown)
   const exists = (before ? change.previousScreens : change.screens).includes(shown)
-  const marked = before ? [...changed, ...gone] : changed
+  // With nothing to compare with, outlining everything would say nothing.
+  const marked = !change.base ? [] : before ? [...changed, ...gone] : changed
   const waiting = notChangedYet(comments, change)
   const elements = changed.length + gone.length
   const names = describeFiles(change.files, (kind) => t(`files.${kind}`))
 
   return (
     <>
-      <p>
+      <p hidden={!change.base}>
         {(elements > 0 || !whole.length) &&
           t(elements ? 'history.summary' : 'history.noElements', {
             number,
@@ -54,7 +56,7 @@ export function Comparison({ change, number, comments, start, revision }: Props)
           })}{' '}
         {t('history.changedNames', { names: names.join(', ') || t('history.none') })}
       </p>
-      {!looksDifferent(change) && <p className="hint">{t('history.noVisible')}</p>}
+      {!!change.base && !looksDifferent(change) && <p className="hint">{t('history.noVisible')}</p>}
       {onlyLookChanged(change) && <p className="hint">{t('history.onlyLook')}</p>}
       {removed.map((name) => (
         <p key={name}>{t('history.screenRemoved', { screen: name })}</p>
@@ -96,7 +98,7 @@ export function Comparison({ change, number, comments, start, revision }: Props)
       {exists ? (
         <Preview
           key={String(before)}
-          screen={shown}
+          path={featurePath(shown)}
           version={before ? change.base : change.number}
           revision={revision}
           title={t('screens.preview')}

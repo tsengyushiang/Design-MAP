@@ -2,12 +2,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { parseDocument } from 'yaml'
 import { listFiles, resolveInside, writeAtomic } from '../lib/files.ts'
-import { commitSystem, STYLES_FILE } from './system.ts'
-import { projectFiles } from './templates.ts'
+import { migrateSystem, rules, splitStyles } from './migrate.ts'
+import { commitSystem } from './system.ts'
+import { defaultBase, defaultStyles, defaultTokens } from './templates.ts'
 import { parseTerms, readTerminology, TERMINOLOGY_FILE } from './terminology.ts'
 import { addFontEntry, addToken, readFonts, readTokens, readYaml, saveYaml, yamlFromCss } from './tokens.ts'
 
 const MARKER = 'styles/tokens.yaml'
+/** Projects of earlier releases carry one style sheet. */
+const STYLES_FILE = 'styles/components.css'
 
 export const isSeeded = (system: string) => fs.existsSync(path.join(system, MARKER))
 
@@ -23,22 +26,6 @@ function attempt(what: string, change: () => void) {
   } catch (error) {
     console.error(`Not taken into the design system: ${what}:`, (error as Error).message)
   }
-}
-
-/** Top-level rules of a style sheet, comments left out. */
-function rules(css: string): string[] {
-  const found: string[] = []
-  let depth = 0
-  let start = 0
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, '')
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === '{') depth++
-    else if (text[i] === '}' && --depth === 0) {
-      found.push(text.slice(start, i + 1).trim())
-      start = i + 1
-    }
-  }
-  return found
 }
 
 const classes = (rule: string) => [...rule.slice(0, rule.indexOf('{')).matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)]
@@ -78,7 +65,7 @@ function mergeTerms(system: string, project: string) {
 }
 
 function mergeComponents(system: string, project: string) {
-  for (const file of listFiles(project, 'components').filter((f) => f.endsWith('.html'))) {
+  for (const file of listFiles(project, 'components')) {
     const target = path.join(system, file)
     if (!fs.existsSync(target)) writeAtomic(target, fs.readFileSync(path.join(project, file)))
   }
@@ -91,7 +78,8 @@ function mergeComponents(system: string, project: string) {
 export function seedSystem(system: string, projects: string[]) {
   const [base, ...others] = projects
   const from = base ?? system
-  writeAtomic(path.join(system, STYLES_FILE), readText(from, STYLES_FILE, projectFiles[STYLES_FILE]))
+  const old = readText(from, STYLES_FILE, '')
+  writeAtomic(path.join(system, STYLES_FILE), old || readText(from, 'styles/base.css', defaultStyles))
   writeAtomic(path.join(system, TERMINOLOGY_FILE), readTerminology(from))
   if (base) {
     for (const file of listFiles(base, 'assets/fonts')) {
@@ -99,12 +87,20 @@ export function seedSystem(system: string, projects: string[]) {
     }
     mergeComponents(system, base)
   }
-  saveYaml(system, base ? readYaml(base) : yamlFromCss(projectFiles['styles/tokens.css']))
+  saveYaml(system, base ? readYaml(base) : yamlFromCss(defaultTokens))
   for (const project of others) {
     attempt(`${project} tokens`, () => mergeTokens(system, project))
     attempt(`${project} styles`, () => mergeStyles(system, project))
     attempt(`${project} terminology`, () => mergeTerms(system, project))
     attempt(`${project} components`, () => mergeComponents(system, project))
   }
+  const styles = readText(system, STYLES_FILE, '')
+  fs.rmSync(path.join(system, STYLES_FILE))
+  splitStyles(
+    system,
+    `${styles}
+${base && fs.existsSync(path.join(base, STYLES_FILE)) ? '' : defaultBase}`,
+  )
+  migrateSystem(system)
   commitSystem(system, 'seed')
 }

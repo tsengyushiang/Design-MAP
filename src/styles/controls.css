@@ -260,7 +260,11 @@ summary:hover {
   border-bottom: 1px solid var(--ui-slate-200);
   background: var(--ui-white);
 }
-.tabs a {
+.tabs > .button,
+.tabs > .chip {
+  align-self: center;
+}
+.tabs a[href^='#'] {
   padding: var(--ui-2) var(--ui-3);
   border-bottom: 2px solid transparent;
   color: var(--ui-slate-500);

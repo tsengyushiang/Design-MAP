@@ -12,29 +12,41 @@ import {
   updateComment,
   withHandled,
 } from '../server/services/comments.ts'
-import { createComponent, insertComponent, listComponents, updateComponent } from '../server/services/components.ts'
 import { resolveInside } from '../server/lib/files.ts'
 import { commit, compare, listVersions, restore, versionSummaries, zipFolder } from '../server/services/history.ts'
 import * as map from '../server/services/map.ts'
 import * as base from '../server/services/project.ts'
+import { defaultBase, defaultTokens } from '../server/services/templates.ts'
 import { diffLines } from '../server/lib/diff.ts'
 import { listRounds } from '../server/services/rounds.ts'
 import * as screens from '../server/services/screens.ts'
-import { fill, mentioned } from '../src/features/screens/placeholders.ts'
+import { insert, mentioned, remove } from '../src/features/screens/placeholders.ts'
 import { parseTerms, readTerminology, saveTerminology } from '../server/services/terminology.ts'
 import * as tokens from '../server/services/tokens.ts'
 
 const project = { ...base, ...screens, ...map, ...tokens }
 
+/** A design system with no comments of its own. */
+const none = fs.mkdtempSync(path.join(os.tmpdir(), 'map-none-'))
+
+/** A comment that is already submitted, as most tests here need it. */
+function submit(root: string, input: Parameters<typeof addComment>[1]) {
+  updateComment(root, addComment(root, input).id, { status: 'open' })
+}
+
 function newProject() {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'map-')), 'demo')
   project.createProject(root)
+  // Projects get these from the design system.
+  fs.mkdirSync(path.join(root, 'styles'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'styles/tokens.css'), defaultTokens)
+  fs.writeFileSync(path.join(root, 'styles/base.css'), defaultBase)
   project.ensureIds(root)
   return root
 }
 
-const home = (root: string) => fs.readFileSync(path.join(root, 'screens/home.html'), 'utf8')
-const write = (root: string, source: string) => fs.writeFileSync(path.join(root, 'screens/home.html'), source)
+const home = (root: string) => fs.readFileSync(path.join(root, 'features/home/home.html'), 'utf8')
+const write = (root: string, source: string) => fs.writeFileSync(path.join(root, 'features/home/home.html'), source)
 const idOf = (root: string, tag: string) => new RegExp(`<${tag}\\b[^>]*data-map-id="([^"]+)"`).exec(home(root))![1]
 
 test('keeps named projects inside the data folder', () => {
@@ -52,7 +64,7 @@ test('adds stable, unique element IDs', () => {
   project.duplicateScreen(root, 'home', 'copy')
   project.ensureIds(root)
   const all = [
-    ...`${home(root)}${fs.readFileSync(path.join(root, 'screens/copy.html'), 'utf8')}`.matchAll(
+    ...`${home(root)}${fs.readFileSync(path.join(root, 'features/copy/copy.html'), 'utf8')}`.matchAll(
       /data-map-id="([^"]+)"/g,
     ),
   ]
@@ -83,15 +95,15 @@ test('refuses paths outside the project and hidden files', () => {
 
 test('reports problems with a code and its values', () => {
   const root = newProject()
-  assert.throws(() => getPrompt(root), { code: 'noOpenRequests', message: 'There are no open requests' })
+  assert.throws(() => getPrompt(root, none), { code: 'noOpenRequests', message: 'There are no open requests' })
   assert.throws(() => saveTerminology(root, 'save: Save\n'), { code: 'termNeedsWord', params: { term: 'save' } })
 })
 
 test('tells the agent which element a request should look like', () => {
   const root = newProject()
   const elementId = idOf(root, 'button')
-  addComment(root, { screen: 'home', elementId, comment: 'Match it', reference: 'el-standard' })
-  assert.match(getPrompt(root), /Match the element: data-map-id="el-standard"/)
+  submit(root, { screen: 'home', elementId, comment: 'Match it', reference: 'el-standard' })
+  assert.match(getPrompt(root, none), /Match the element: data-map-id="el-standard"/)
 })
 
 test('flags requests an agent has worked on', () => {
@@ -99,14 +111,14 @@ test('flags requests an agent has worked on', () => {
   commit(root, 'original')
   const elementId = idOf(root, 'button')
   const handled = () => withHandled(root, listComments(root), listVersions(root)).map((c) => !!c.handled)
-  addComment(root, { screen: 'home', elementId, comment: 'Rename it' })
+  submit(root, { screen: 'home', elementId, comment: 'Rename it' })
   assert.deepEqual(handled(), [false])
   write(root, home(root).replace('>Primary button<', ' data-map-rev="r1">Save<'))
   commit(root, 'mcp')
   assert.deepEqual(handled(), [true])
   // A new request that reuses the ID is not taken for done.
   deleteComment(root, 'r1')
-  addComment(root, { screen: 'home', elementId, comment: 'Something else' })
+  submit(root, { screen: 'home', elementId, comment: 'Something else' })
   assert.deepEqual(handled(), [false])
 })
 
@@ -118,14 +130,14 @@ test('sends a rejected change again until the agent redoes it', () => {
     write(root, home(root).replace(/(<button[^>]*?)( data-map-rev="r1")?>[^<]*</, `$1 data-map-rev="r1">${label}<`))
     commit(root, 'mcp')
   }
-  addComment(root, { screen: 'home', elementId: idOf(root, 'button'), comment: 'Rename it' })
+  submit(root, { screen: 'home', elementId: idOf(root, 'button'), comment: 'Rename it' })
   agentWrites('Save')
   assert.equal(handled(), true)
 
   updateComment(root, 'r1', { status: 'resolved' })
   updateComment(root, 'r1', { status: 'open' })
   assert.equal(handled(), false)
-  assert.match(getPrompt(root), /Request r1/)
+  assert.match(getPrompt(root, none), /Request r1/)
   agentWrites('Keep')
   assert.equal(handled(), true)
 
@@ -134,54 +146,23 @@ test('sends a rejected change again until the agent redoes it', () => {
   assert.equal(listComments(root)[0].status, 'open')
 })
 
-test('changes blocks on a screen and tells the developer', () => {
-  const root = newProject()
-  write(root, home(root).replace('<p ', '<p class="note" '))
-  const trigger = idOf(root, 'button')
-  const panel = idOf(root, 'p')
-  const link = { from: 'home', element: trigger, type: 'toggle' as const }
-  assert.throws(() => project.saveInteraction(root, link), { code: 'targetsNeeded' })
-  assert.throws(() => project.saveInteraction(root, { ...link, targets: ['el-nope'] }), { code: 'targetNotFound' })
-  const saved = project.saveInteraction(root, { ...link, targets: [panel] })
-  assert.equal(saved.to, 'home')
-
-  const set = (lists: Parameters<typeof project.setRegionActions>[3]) =>
-    project.setRegionActions(root, 'home', trigger, lists, 'Opens the note')
-  assert.throws(() => set({ show: [panel], hide: [panel] }), { code: 'targetConflict' })
-  set({ show: [panel], hide: [idOf(root, 'h1')] })
-  assert.deepEqual(
-    project.readMap(root).interactions.map((i) => i.type),
-    ['hide', 'show'],
-  )
-
-  project.setHidden(root, 'home', panel, true)
-  assert.match(home(root), /<p [^>]*hidden=""/)
-  assert.deepEqual(project.hiddenElements(root).home, [panel])
-  addComment(root, { screen: 'home', elementId: panel, comment: 'Shorter' })
-  assert.match(getPrompt(root), /click data-map-id="\S+" \("Primary button"\): show data-map-id="\S+"/)
-  project.setHidden(root, 'home', panel, false)
-  assert.doesNotMatch(home(root), /hidden/)
-  set({})
-  assert.equal(project.readMap(root).interactions.length, 0)
-})
-
 test('records versions, compares and restores them', () => {
   const root = newProject()
   commit(root, 'original')
   assert.equal(commit(root, 'app'), null)
   const id = idOf(root, 'button')
-  addComment(root, { screen: 'home', elementId: id, comment: 'Rename it' })
-  assert.match(getPrompt(root), /Request r1/)
+  submit(root, { screen: 'home', elementId: id, comment: 'Rename it' })
+  assert.match(getPrompt(root, none), /Request r1/)
   assert.equal(listComments(root)[0].status, 'sent')
   write(root, home(root).replace('>Primary button<', ' data-map-rev="r1">Save<'))
   commit(root, 'mcp')
   assert.deepEqual(listVersions(root).at(-1)?.requests, ['r1'])
-  assert.deepEqual(versionSummaries(root).at(-1)?.files, ['screens/home.html'])
+  assert.deepEqual(versionSummaries(root).at(-1)?.files, ['features/home/home.html'])
   // A version saved without the list of files gets it worked out.
   const meta = path.join(root, '.map/versions/2/meta.json')
   const legacy = { ...JSON.parse(fs.readFileSync(meta, 'utf8')), files: undefined }
   fs.writeFileSync(meta, JSON.stringify(legacy))
-  assert.deepEqual(versionSummaries(root).at(-1)?.files, ['screens/home.html'])
+  assert.deepEqual(versionSummaries(root).at(-1)?.files, ['features/home/home.html'])
   assert.deepEqual(
     compare(root, 2).changed.map((c) => c.id),
     [id],
@@ -193,41 +174,12 @@ test('records versions, compares and restores them', () => {
 test('zips without hidden folders and can strip MAP attributes', () => {
   const root = newProject()
   commit(root, 'original')
-  const files = unzipSync(zipFolder(root, true))
+  fs.writeFileSync(path.join(root, 'map.json'), '{}')
+  const files = unzipSync(zipFolder(root, { clean: true }))
+  // The usage guide is not part of what is delivered.
+  assert.ok(!files['map.json'] && files['index.html'])
   assert.ok(!Object.keys(files).some((f) => f.startsWith('.map')))
-  assert.ok(!Buffer.from(files['screens/home.html']).toString().includes('data-map-id'))
-})
-
-test('updates component copies but keeps hand-edited ones', () => {
-  const root = newProject()
-  write(root, home(root).replace('>Primary button<', '><span data-map-prop="label">One</span><'))
-  project.ensureIds(root)
-  createComponent(root, 'home', idOf(root, 'button'), 'primary')
-  insertComponent(root, 'primary', 'home')
-  project.ensureIds(root)
-  const [first, second] = listComponents(root)[0].copies
-  // Edit the second copy by hand.
-  write(root, home(root).replace(`data-map-id="${second.id}"`, `data-map-id="${second.id}" title="mine"`))
-  const template = '<button class="button big" type="button"><span data-map-prop="label">Default</span></button>\n'
-  const result = updateComponent(root, 'primary', template)
-  assert.equal(result.updated, 1)
-  assert.equal(result.skipped[0].id, second.id)
-  assert.match(home(root), new RegExp(`class="button big"[^>]*data-map-id="${first.id}"`))
-  assert.match(home(root), />One<\/span>/)
-  assert.match(home(root), /title="mine"/)
-})
-
-test('keeps the map in step with screens', () => {
-  const root = newProject()
-  project.createScreen(root, 'add', 'modal', 'form')
-  project.ensureIds(root)
-  project.saveInteraction(root, { from: 'home', element: idOf(root, 'button'), type: 'open-modal', to: 'add' })
-  const [link] = project.describeElements(root, project.readMap(root)).interactions
-  assert.deepEqual([link.elementTag, link.elementText], ['button', 'Primary button'])
-  project.renameScreen(root, 'add', 'add-user')
-  assert.equal(project.readMap(root).interactions[0].to, 'add-user')
-  project.deleteScreen(root, 'add-user')
-  assert.equal(project.readMap(root).interactions.length, 0)
+  assert.ok(!Buffer.from(files['features/home/home.html']).toString().includes('data-map-id'))
 })
 
 test('reads the terminology and refuses a broken one', () => {
@@ -257,28 +209,35 @@ test('shows the changed lines with a little context', () => {
 test('starts a version when new requests are sent, not when they are copied again', () => {
   const root = newProject()
   commit(root, 'original')
-  addComment(root, { screen: 'home', comment: 'Add a page' })
-  getPrompt(root)
-  getPrompt(root, ['r1'])
+  submit(root, { screen: 'home', comment: 'Add a page' })
+  getPrompt(root, none)
+  getPrompt(root, none, ['r1'])
   const rounds = listRounds(root)
   assert.equal(rounds.length, 2)
   assert.deepEqual(rounds[1].requests, [{ id: 'r1', screen: 'home', text: 'Add a page' }])
-  assert.match(getPrompt(root, ['r1']), /About: the whole screen/)
+  assert.match(getPrompt(root, none, ['r1']), /About: the whole screen/)
 })
 
 test('tells the agent which elements the places in a request are', () => {
   const root = newProject()
-  const refs = [{ id: idOf(root, 'button'), screen: 'home', label: 'Primary' }]
-  addComment(root, { screen: 'home', comment: 'Move <Primary> up', refs })
-  assert.match(getPrompt(root), /<Primary> is data-map-id="el-[0-9a-f]+" in screens\/home\.html/)
+  const refs = [{ id: idOf(root, 'button'), screen: 'home', label: '1 Primary' }]
+  submit(root, { screen: 'home', comment: 'Move [1 Primary] up', refs })
+  const prompt = getPrompt(root, none)
+  assert.match(prompt, /^Project: .+ \(pass it as "project"/)
+  assert.match(prompt, /\[1 Primary\] is data-map-id="el-[0-9a-f]+" in features\/home\/home\.html/)
 })
 
 test('fills places one by one and keeps their names apart', () => {
-  const first = fill({ text: '<> then ＜＞', refs: [] }, 'a', 'home', 'Save')
-  const second = fill(first.writing, 'b', 'home', 'Save')
-  assert.equal(second.writing.text, '<Save> then <Save 2>')
-  assert.deepEqual(
-    mentioned({ ...second.writing, text: '<Save 2>' }).map((r) => r.id),
-    ['b'],
-  )
+  const first = insert({ text: 'A  B', refs: [] }, 2, { id: 'a' }, 'home', 'Save')
+  assert.equal(first.writing.text, 'A [1 Save] B')
+  assert.equal(first.caret, 10)
+  const second = insert(first.writing, Infinity, { id: 'b' }, 'home', '[Save]')
+  assert.equal(second.writing.text, 'A [1 Save] B[2 Save]')
+  // The same element keeps its number.
+  assert.equal(insert(second.writing, 0, { id: 'a' }, 'home', 'Save').writing.text, '[1 Save]A [1 Save] B[2 Save]')
+  assert.deepEqual(remove(second.writing, second.writing.refs[0]), {
+    text: 'A  B[2 Save]',
+    refs: [second.writing.refs[1]],
+  })
+  assert.equal(mentioned({ text: 'gone', refs: second.writing.refs }).length, 0)
 })

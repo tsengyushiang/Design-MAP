@@ -1,19 +1,14 @@
 import fs from 'node:fs'
-import path from 'node:path'
+import { z } from 'zod'
 import { config } from '../config.ts'
 import { AppError } from '../lib/errors.ts'
-import { listFiles, resolveInside, writeAtomic } from '../lib/files.ts'
+import { listFiles, resolveInside } from '../lib/files.ts'
+import { deleteFile, importProject, updateFile, uploadAsset } from '../services/files.ts'
 import { createProject, projectRoot } from '../services/project.ts'
-import { current, listProjects, openProject, setAllowed, deleteProject } from '../services/workspace.ts'
-import { z } from 'zod'
-import { checkMap } from '../services/map.ts'
-import { ensureIds } from '../services/screens.ts'
-import { assertFollowsSystem } from '../services/compliance.ts'
-import { applySystem, isSystemFile } from '../services/system.ts'
-import { define, text } from './define.ts'
+import { applySystem } from '../services/system.ts'
+import { current, deleteProject, listProjects, openProject } from '../services/workspace.ts'
+import { define, optional, summary, text } from './define.ts'
 
-const TEXT_FILE = /\.(html|css|json|md|svg)$/
-const SCRIPT = /<script|[\s/"']on[a-z]+\s*=|javascript(:|&#0*58;?|&#x0*3a;?|&colon;)/i
 const agent = { mcp: true }
 
 export const projectActions = {
@@ -25,42 +20,50 @@ export const projectActions = {
       const root = projectRoot(config.dataDir, path)
       createProject(root)
       applySystem(config.systemDir, root)
-      ensureIds(root)
       openProject(root)
     },
     agent,
   ),
-  open_project: define(
-    'Open a project',
-    { path: text },
-    ({ path }) => openProject(projectRoot(config.dataDir, path)),
+  open_project: define('Open a project', { path: text }, ({ path }) => openProject(projectRoot(config.dataDir, path))),
+  delete_project: define('Delete a project and its history', { path: text }, ({ path }) => deleteProject(path)),
+  import_project: define(
+    'Upload a project in one call: split HTML, CSS and JS files and the map ({start, interactions}), whose elements may be named by data-map-key. project creates or opens it; left out, the open one. New components under components/ join the design system. Returns warnings: fix them',
+    {
+      project: optional,
+      files: z.array(z.object({ file: text, content: text })),
+      map: z.union([z.string(), z.record(z.string(), z.unknown())]).optional(),
+      summary,
+    },
+    (a, source) => importProject(source, a),
     agent,
   ),
-  delete_project: define('Delete a project and its history', { path: text }, ({ path }) => deleteProject(path)),
   list_files: define('List project files', {}, () => listFiles(current()), agent),
   read_file: define(
     'Read a text file of the project',
     { file: text },
-    ({ file }) => fs.readFileSync(resolveInside(current(), file), 'utf8'),
-    agent,
-  ),
-  update_file: define(
-    'Create or replace a text file (.html, .css, .json, .md, .svg, .yaml). No JavaScript',
-    { file: text, content: text },
-    ({ file, content }) => {
-      // Compared as the path it really is, however it was spelled.
+    ({ file }) => {
       const target = resolveInside(current(), file)
-      const relative = path.relative(current(), target).replaceAll('\\', '/')
-      if (isSystemFile(relative)) throw new AppError('systemFile', { file })
-      if (relative === 'map.json') checkMap(content)
-      if (!TEXT_FILE.test(file)) throw new AppError('textFileOnly')
-      if (SCRIPT.test(content)) throw new AppError('noScript')
-      if (/\.html$/i.test(relative)) assertFollowsSystem(config.systemDir, content)
-      writeAtomic(target, content)
+      if (!fs.existsSync(target) || !fs.statSync(target).isFile()) throw new AppError('noFile', { file }, 404)
+      return fs.readFileSync(target, 'utf8')
     },
     agent,
   ),
-  set_allowed: define('Mark a style variant as allowed', { signature: text, allowed: z.boolean() }, (a) =>
-    setAllowed(a.signature, a.allowed),
+  update_file: define(
+    'Create or replace a text file (.html, .css, .js, .json, .md, .svg, .yaml). styles/base.css is shared by all projects; other design system files have their own tools. Returns warnings: fix them',
+    { file: text, content: text, summary },
+    (a, source) => updateFile(source, a.file, a.content, a.summary),
+    agent,
+  ),
+  delete_file: define(
+    'Delete a file that is no longer used. Deleting a feature page deletes the feature',
+    { file: text },
+    ({ file }) => deleteFile(file),
+    agent,
+  ),
+  upload_asset: define(
+    'Upload an image (into assets/) or a font, as base64. A font needs family and joins the design system',
+    { file: text, data: text, family: optional, summary },
+    (a, source) => uploadAsset(source, a.file, a.data, a.family, a.summary),
+    agent,
   ),
 }

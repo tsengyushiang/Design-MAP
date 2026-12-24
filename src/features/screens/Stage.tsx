@@ -1,60 +1,60 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Preview, type PreviewMessage } from '../../components/Preview.tsx'
 import { DeviceBar } from './DeviceBar.tsx'
 import type { Mode } from './types.ts'
 
 interface Props {
-  screen: string
-  modal: string
+  /** The page shown, inside the project, or the design system with version "system". */
+  path: string
+  version?: 'system'
+  query?: string
   revision: number
   width: string
   mode: Mode
+  frozen: boolean
   config: object
-  modalConfig: object
-  /** Blocks of what is shown that start hidden, and whether to show them. */
-  hiddenCount: number
-  reveal: boolean
-  onReveal: (reveal: boolean) => void
+  /** Steps of the screen, and whether to frame their elements. */
+  stepCount?: number
+  marked?: boolean
+  onMarked?: (marked: boolean) => void
+  /** Elements of the screen that start hidden, and whether to show them. */
+  hiddenCount?: number
+  reveal?: boolean
+  onReveal?: (reveal: boolean) => void
   /** Shown above the preview. */
   notice?: ReactNode
+  /** Shown below the preview. */
+  children?: ReactNode
   onWidth: (width: string) => void
   onMode: (mode: Mode) => void
-  onCloseModal: () => void
-  onMessage: (from: string) => (message: PreviewMessage) => void
+  onFreeze: (freeze: boolean) => void
+  onReload: () => void
+  onMessage: (message: PreviewMessage) => void
 }
 
 export function Stage(props: Props) {
-  const { screen, modal, width, mode, onMessage } = props
+  const { width, mode, frozen, hiddenCount = 0 } = props
   const { t } = useTranslation()
-  const [reload, setReload] = useState(0)
-  const revision = props.revision + reload
-
   return (
     <section className="stage">
       {props.notice}
       <DeviceBar width={width} onWidth={props.onWidth} />
-      <p className="muted mode-hint">{t(mode === 'comment' ? 'screens.commentModeHint' : 'screens.previewModeHint')}</p>
-      <div className="canvas">
+      <div className={frozen ? 'canvas is-frozen' : 'canvas'}>
         <Preview
-          screen={screen}
-          revision={revision}
+          path={props.path}
+          version={props.version}
+          query={props.query}
+          revision={props.revision}
           width={width}
           title={t('screens.preview')}
           config={props.config}
-          onMessage={onMessage(screen)}
+          onMessage={props.onMessage}
         />
-        {modal && (
-          <div className="overlay">
-            <button onClick={props.onCloseModal}>{t('common.close')}</button>
-            <Preview
-              screen={modal}
-              title={t('screens.modal')}
-              revision={revision}
-              config={props.modalConfig}
-              onMessage={onMessage(modal)}
-            />
-          </div>
+        {frozen && (
+          <span className="chip frozen frozen-badge" role="status">
+            ❄ {t('screens.frozen')}
+          </span>
         )}
         <div className="float-tools" role="toolbar">
           <button
@@ -66,22 +66,34 @@ export function Stage(props: Props) {
             ✎ {t('screens.commentMode')} (C)
           </button>
           <button
-            className="ghost"
-            onClick={() => {
-              setReload((n) => n + 1)
-              props.onCloseModal()
-            }}
+            className={frozen ? 'primary' : 'ghost'}
+            aria-pressed={frozen}
+            title={t('screens.freezeKey')}
+            onClick={() => props.onFreeze(!frozen)}
           >
+            ❄ {t('screens.freeze')} (F)
+          </button>
+          {!!props.stepCount && (
+            <button
+              className={props.marked ? 'primary' : 'ghost'}
+              aria-pressed={props.marked}
+              onClick={() => props.onMarked?.(!props.marked)}
+            >
+              ◎ {t('screens.markSteps', { count: props.stepCount })}
+            </button>
+          )}
+          <button className="ghost" onClick={props.onReload}>
             ↻ {t('screens.reload')}
           </button>
-          {props.hiddenCount > 0 && (
+          {hiddenCount > 0 && (
             <label className="row">
-              <input type="checkbox" checked={props.reveal} onChange={(e) => props.onReveal(e.target.checked)} />
-              {t('region.reveal', { count: props.hiddenCount })}
+              <input type="checkbox" checked={props.reveal} onChange={(e) => props.onReveal?.(e.target.checked)} />
+              {t('screens.revealHidden', { count: hiddenCount })}
             </label>
           )}
         </div>
       </div>
+      {props.children}
     </section>
   )
 }

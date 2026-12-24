@@ -1,8 +1,7 @@
 import type { ComponentType } from 'react'
 import type { PageProps } from '../../api/types.ts'
-import { SystemComponentsPage } from '../components/SystemComponentsPage.tsx'
+import { ComponentsPage } from '../components/ComponentsPage.tsx'
 import { HistoryPage } from '../history/HistoryPage.tsx'
-import { MapPage } from '../map/MapPage.tsx'
 import { ScreensPage } from '../screens/ScreensPage.tsx'
 import { SystemHistoryPage } from '../system/SystemHistoryPage.tsx'
 import { TerminologyPage } from '../terminology/TerminologyPage.tsx'
@@ -26,13 +25,12 @@ export const AREAS = {
   project: {
     screens: page(ScreensPage, 'screens'),
     history: page(HistoryPage, 'history'),
-    map: page(MapPage, 'map'),
   },
   /** The design system, shared by all projects. */
   system: {
     tokens: page(TokensPage, 'tokens'),
     terminology: page(TerminologyPage, 'terminology'),
-    components: page(SystemComponentsPage, 'components'),
+    components: page(ComponentsPage, 'components'),
     history: page(SystemHistoryPage, 'history', 'systemHistory'),
   },
 } satisfies Record<string, Record<string, PageInfo>>

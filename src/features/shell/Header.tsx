@@ -4,6 +4,7 @@ import type { Act } from '../../api/types.ts'
 import { Menu } from '../../components/Menu.tsx'
 import { LANGUAGES } from '../../i18n/index.ts'
 import { ProjectForm } from '../start/ProjectForm.tsx'
+import { Logo } from './Logo.tsx'
 import { AREA_HOME, type Area } from './pages.ts'
 import { ProjectSwitcher } from './ProjectSwitcher.tsx'
 
@@ -18,7 +19,7 @@ export function Header({ state, act, area }: Props) {
   const project = area === 'project' && state.path
   return (
     <header>
-      <strong>Design MAP</strong>
+      <Logo />
       <div className="areas" role="navigation" aria-label={t('areas.label')}>
         {(Object.keys(AREA_HOME) as Area[]).map((name) => (
           <a key={name} href={AREA_HOME[name]} aria-current={name === area ? 'true' : undefined}>
@@ -33,11 +34,6 @@ export function Header({ state, act, area }: Props) {
         </Menu>
       )}
       <span className="spacer" />
-      {project && (
-        <a className="button" href="/api/download" download>
-          {t('app.download')}
-        </a>
-      )}
       <select
         aria-label={t('app.language')}
         value={i18n.language}

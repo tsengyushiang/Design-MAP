@@ -11,8 +11,8 @@ Goal: agents build pages under shared rules, and designers take part in review.
 | Phase | Scope |
 |---|---|
 | V1 | Open, preview, comment, agent edits, version compare, download |
-| V2 | Interaction map, preview mode, element states |
-| V3 | Shared component sync, style suggestions, templates |
+| V2 | Usage guide, preview mode, frozen states |
+| V3 | Shared component sync, templates |
 | Later | localhost sites, team sharing |
 
 V1 to V3 are built, and MAP runs on Docker Desktop Kubernetes.
@@ -26,9 +26,16 @@ V1 to V3 are built, and MAP runs on Docker Desktop Kubernetes.
 - Reload button and automatic reload on file change.
 
 ### Element IDs
-- On open, MAP adds `data-map-id` to elements that lack it. The untouched original is saved as version 1 first.
-- IDs are unique in the project and never changed. Duplicated IDs get a new one, except the first.
+- The server adds `data-map-id` to every element of a page that lacks it; agents never invent one.
+  IDs are unique in the project. Duplicated IDs get a new one, except the first.
+- `data-map-key` names an element within its component or feature. It is needed on everything a
+  person can act on and everything a step or comment points at. Repeated items made by JavaScript
+  also carry `data-map-item`, a stable value of the data.
+- IDs are carried over by key when a file is rewritten or a component changes, whatever the order.
 - `data-map-rev="<request id>"` records the latest request that changed an element. The agent sets it.
+- Writing returns warnings for missing, duplicate or removed keys, lost references, missing files
+  and code that needs a server. They do not stop the write.
+- Project JavaScript must not depend on `data-map-*`: a download can remove them.
 
 ### Comments
 
@@ -39,11 +46,15 @@ is selected. Numbered markers show on the preview.
 |---|---|
 | `id` | Request ID |
 | `screen` | Screen name |
-| `elementId` | `data-map-id`; the body for the whole screen |
+| `elementId` | `data-map-id` of the element, or of its static parent; the body for the whole screen |
+| `item`, `key`, `selector` | Find an element made by JavaScript inside that parent |
+| `step` | The step of the guide it is about |
+| `component`, `variant` | For a comment on a component (kept with the design system, ids `c1`…) |
+| `frozen` | The clicks, hovered and focused elements that bring the state back |
 | `elementText` | Visible text, for reference |
 | `whole` | About the screen as a whole |
 | `refs` | Elements the text points at, written in it as `<label>` |
-| `state` | `default`, `hover`, `focus`, `active`, `disabled` |
+| `state` | `default`, or the held states such as `hover focus` |
 | `version` | Version the comment was made on |
 | `viewport` | Width and height |
 | `comment` | What should change |
@@ -55,22 +66,23 @@ is selected. Numbered markers show on the preview.
 Agents read comments through MCP, or the user copies a prompt:
 
 ```
-Screen: screens/users.html (version 3)
+Screen: features/users/users.html (version 3)
 
 Request r12 (viewport 1440x900)
 Element: data-map-id="el-7f3a" ("新增"), state: default
-Change: 點 <新增> 時在 <列表> 下面加一個表格
-<新增> is data-map-id="el-7f3a" in screens/users.html
-<列表> is data-map-id="el-22b1" in screens/users.html
+Change: 點 [1 新增] 時在 [2 列表] 下面加一個表格
+[1 新增] is data-map-id="el-7f3a" in features/users/users.html
+[2 列表] is data-map-id="el-22b1" in features/users/users.html
 
 Rules:
 - Change only what is listed.
-- A request may ask for a new screen or modal: create it with create_screen and connect it with add_interaction.
-- A request may say what a click does: set it with add_interaction, never JavaScript.
-- Keep data-map-id. Set data-map-rev="<request id>" on changed or new elements.
-- Use the words in terminology.yaml.
-- Use existing tokens and components. Ask before creating new ones.
-- Do not add JavaScript.
+- Interactions are real JavaScript in the feature or component. Pages must still work when double-clicked.
+- Keep data-map-id and data-map-key. Give new interactive elements a data-map-key, and repeated items a data-map-item.
+- Set data-map-rev="<request id>" on changed or new elements.
+- When an interaction is added, changed or removed, update the map.
+- A new screen: create_screen, link to it, and add its steps. A change to a component: update_component.
+- Use the words in terminology.yaml and the existing tokens and components. Ask before creating new ones.
+- Fix the warnings that writing returns before marking a request resolved.
 ```
 
 A request about the whole screen says `About: the whole screen` instead of an element.
@@ -85,7 +97,8 @@ A request about the whole screen says `About: the whole screen` instead of an el
   source and request IDs (`list_versions`).
 - Compare: changed elements are highlighted in the preview, removed ones are listed.
 - Requests whose `data-map-rev` is not found are listed as not changed yet.
-- Restoring adds a new save.
+- Restoring adds a new version to the list, marked with the one it came from. Components are not restored: every version uses the current ones.
+- Any version can be viewed with "Compare", and downloaded.
 
 ### Storage
 No database. The server writes plain files into `.map/` in the project folder. The design system
@@ -94,8 +107,9 @@ is a folder of its own, `.system`, with its own history.
 ```
 .map/
   comments.json     all comments
+  brief.md          design brief of the project
+  prompts.json      messages typed to agents, the calls made for them and the files changed
   rounds.json       one entry per prompt sent: time, save it started from, requests
-  allowed.json      style variants marked as allowed
   versions/
     1/              full copy of the project files
       meta.json     number, time, source, request IDs
@@ -120,7 +134,8 @@ Review: `list_comments`, `add_comment`, `update_comment_status`, `get_prompt`, `
 served at `http://localhost/mcp`.
 
 ### Safety
-- The preview blocks all scripts from project files. Only the MAP script runs, and it is never saved.
+- The project's JavaScript runs in a sandboxed frame without an origin, with no network
+  (`connect-src 'none'`) and no form posting. The API refuses requests from it.
 - MCP can read and write only inside the opened project folder. The design system is changed only
   through its own operations.
 - Run locally, the server accepts connections from this computer only. In Kubernetes it answers to
@@ -128,96 +143,78 @@ served at `http://localhost/mcp`.
 
 ## V2
 
-### Interaction map
+### Usage guide (the map)
 
-- Each page or modal is a static HTML file. `map.json` describes how they connect.
-- Agents write it, when a comment asks: `add_interaction`, `update_interaction`,
-  `delete_interaction`, `set_kind`, `set_start`, `get_map`.
-- The preview follows it: it switches screens, opens modals and changes blocks. The map view is an
-  overview of live previews and arrows; see [design.md](design.md#interaction-map).
+`map.json` records how to operate the screens. The project's JavaScript does the work. Agents write it
+while building or analysing, and update it when interactions change. See
+[design.md](design.md#screens-page).
 
 ```json
 {
   "start": "users",
-  "screens": [
-    { "id": "users", "file": "screens/users.html", "kind": "page" },
-    { "id": "add-user", "file": "screens/add-user.html", "kind": "modal" }
-  ],
   "interactions": [
     {
+      "id": "i1",
       "from": "users",
       "element": "el-7f3a",
       "trigger": "click",
       "type": "open-modal",
-      "to": "add-user",
-      "description": "Focus the name field when opened."
+      "to": "users",
+      "target": "el-22b1",
+      "description": "The add dialog opens",
+      "notes": "The cursor starts in the name field",
+      "order": 1
     }
   ]
 }
 ```
 
+- `trigger`: click, hover, focus, input or keypress (with `keyName`). `type`: navigate (`to`),
+  open-modal (`target`, a modal in the same feature) or update.
+- Agents name elements by key; the server stores IDs. An element made by JavaScript keeps `key`
+  and `item`, with the ID of its static parent.
+
 ### Element states
 
-State styles (`:hover`, `:focus-visible`, `:active`, `:disabled`) are plain CSS. The preview can hold
-one state on screen for a comment that was made on it; there is no control to choose a state.
-
-### Change of blocks
-A click can show, hide or toggle blocks on the same screen: tabs, accordions, filter panels and
-inline messages.
-
-- A block that starts hidden has the plain HTML attribute `hidden`. The design system's styles
-  keep it hidden (`[hidden] { display: none !important; }`, added when first needed).
-- In `map.json`: `type` is `show`, `hide` or `toggle`, `targets` lists `data-map-id`s and `to`
-  is the screen itself. One element can have several, so a tab shows one panel and hides the
-  others. Hiding is applied first.
-- No JavaScript in project files: the preview applies the changes. Reloading starts over.
-- People ask for it in a comment, pointing at the trigger and the blocks with `<>`. Hidden blocks
-  can be shown from the preview toolbar.
-- A clicked `tab` is marked `aria-selected` among its siblings.
-- MCP: `add_interaction` and `update_interaction` take `targets`; `set_hidden` sets `hidden`.
-- The hand-off prompt lists the interactions of each screen, so a developer can build them.
-
-```json
-{ "from": "users", "element": "el-tab2", "trigger": "click", "type": "show", "to": "users",
-  "targets": ["el-panel2"], "description": "" }
-```
+State styles (`:hover`, `:focus-visible`, `:focus-within`, `:active`, `:disabled`) are plain CSS that
+the preview can also hold. See [design.md](design.md#freezing-a-state).
 
 ## V3
 
-### Shared components
-- `components/` is the source of truth. Screens contain copies marked `data-map-component="<name>"`.
-- Updating a component updates its copies, keeping each copy's props and IDs.
-- Copies edited by hand are never overwritten silently: show the difference and ask.
-- People ask for it in a comment. MCP: `list_components`, `get_component`, `create_component`,
-  `insert_component`, `update_component`
+### Components
+See [design.md](design.md#components). MCP: `list_components`, `get_component`, `create_component`,
+`insert_component`, `update_component`. An update reaches every page of every project; a copy keeps
+its IDs (by key), the content of parts marked `data-map-prop`, and attributes and classes the page
+added.
 
-### Suggestions and templates
+### Templates
 
-Templates are built in (or saved by earlier releases) and used by agents through `create_screen`.
-Suggestions are a section on Screens that lists elements of one kind with different looks.
-- Group similar elements by structure and actual style, with counts and locations.
-- Each look is a card: "Use this one" turns the others into change requests; "This is fine too" accepts a variant.
+Templates (blank, list, form) are used by agents through `create_screen`.
 
 ## Output format
 
 ```
 my-project/
-  screens/          one HTML per page or modal
+  index.html          entry point, links to every feature
+  features/
+    <name>/           <name>.html, <name>.css, <name>.js
+  components/
+    <name>/           demo page <name>.html, <name>.css, <name>.js
   styles/
     tokens.yaml       design tokens, as edited
     tokens.css        the same as CSS variables, generated
-    components.css    component styles and states
-  components/         shared component HTML and components.json
-  templates/          screen templates
+    base.css          global base styles
   assets/             images and fonts
   terminology.yaml    words to use
-  map.json            screens and interactions
+  map.json            the usage guide (not downloaded)
   README.md           rules for agents reading this folder
 ```
+
+Everything works from `file://`: relative paths, plain scripts, no `fetch()` and no modules.
 
 ## Architecture
 React web app, Node.js backend and MCP server, all TypeScript, on Docker Desktop Kubernetes. See
 [docs/architecture.md](docs/architecture.md). Comments and version history are files (see Storage).
 
-The tokens, component styles, terminology and fonts in a project are copies of the design system;
+The tokens, base styles, components, terminology and fonts in a project are copies of the design system;
 see [design.md](design.md#design-system).

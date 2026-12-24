@@ -6,6 +6,7 @@ import path from 'node:path'
 import { zipSync } from 'fflate'
 import { listFiles, readJson, writeAtomic, writeJson } from '../lib/files.ts'
 import { attr, bodyElements, signature, stripMapAttributes, textOf } from '../lib/html.ts'
+import { componentNames, readPart, syncCopies } from './components.ts'
 
 const versionsDir = (root: string) => path.join(root, '.map', 'versions')
 
@@ -54,6 +55,14 @@ export function versionSummaries(root: string): Version[] {
   })
 }
 
+/** Screen name and file, in the feature layout or the one of earlier releases. */
+function screenFiles(dir: string): [name: string, file: string][] {
+  return listFiles(dir).flatMap((file): [string, string][] => {
+    const match = /^(?:features\/([^/]+)\/\1|screens\/([^/]+))\.html$/.exec(file)
+    return match ? [[match[1] ?? match[2], file]] : []
+  })
+}
+
 interface Info {
   screen: string
   signature: string
@@ -63,12 +72,12 @@ interface Info {
 
 function elements(dir: string): Map<string, Info> {
   const found = new Map<string, Info>()
-  for (const file of listFiles(dir, 'screens').filter((f) => f.endsWith('.html'))) {
+  for (const [screen, file] of screenFiles(dir)) {
     for (const el of bodyElements(fs.readFileSync(path.join(dir, file), 'utf8'))) {
       const id = attr(el, 'data-map-id')
       if (!id) continue
       found.set(id, {
-        screen: file.slice(8, -5),
+        screen,
         signature: signature(el),
         text: textOf(el).slice(0, 60),
         rev: attr(el, 'data-map-rev'),
@@ -79,7 +88,7 @@ function elements(dir: string): Map<string, Info> {
 }
 
 /** Saves a version when the files differ from the last one. */
-export function commit(root: string, source: string): Meta | null {
+export function commit(root: string, source: string, message?: string): Meta | null {
   const files = listFiles(root)
   const hash = createHash('sha256')
   for (const file of files)
@@ -101,6 +110,7 @@ export function commit(root: string, source: string): Meta | null {
     number: (last?.number ?? 0) + 1,
     time: new Date().toISOString(),
     source,
+    ...(message && { message }),
     requests: [...requests],
     hash: digest,
     files: diffFiles(last ? versionRoot(root, last.number) : null, root),
@@ -125,10 +135,7 @@ export function compare(root: string, number: number, base = number - 1): Versio
   const removed = [...old].filter(([id]) => !now.has(id)).map(([id, info]) => describe(id, info))
   const files = diffFiles(before, after)
   const revs = [...now.values()].map((i) => i.rev)
-  const screensIn = (dir: string) =>
-    listFiles(dir, 'screens')
-      .filter((file) => file.endsWith('.html'))
-      .map((file) => file.slice(8, -5))
+  const screensIn = (dir: string) => screenFiles(dir).map(([name]) => name)
   const screens = screensIn(after)
   const previousScreens = before ? screensIn(before) : []
   return { number, base, screens, previousScreens, changed, removed, files, revs: revs.filter((r): r is string => !!r) }
@@ -141,11 +148,25 @@ export function restore(root: string, number: number) {
   for (const file of keep) writeAtomic(path.join(root, file), fs.readFileSync(path.join(from, file)))
 }
 
-/** Zips the project files. Hidden entries (.map, .git) are left out. */
-export function zipFolder(dir: string, clean = false): Uint8Array {
+/**
+ * A file of a past version as it is shown now: components are one for all versions, so they
+ * come from the design system, and the copies on the pages follow them.
+ */
+export function atCurrentComponents(system: string, dir: string, file: string): Buffer {
+  if (file.startsWith('components/') && fs.existsSync(path.join(system, file))) {
+    return fs.readFileSync(path.join(system, file))
+  }
+  const content = fs.readFileSync(path.join(dir, file))
+  if (!/^features\/([^/]+)\/\1\.html$/.test(file)) return content
+  const previous = new Map(componentNames(dir).map((name) => [name, readPart(dir, name, 'html')]))
+  return Buffer.from(syncCopies(content.toString('utf8'), system, previous))
+}
+
+/** Zips the project files. Hidden entries (.map, .git) and the usage guide are left out. */
+export function zipFolder(dir: string, { clean = false, system = '' } = {}): Uint8Array {
   const files: Record<string, Uint8Array> = {}
-  for (const file of listFiles(dir)) {
-    const content = fs.readFileSync(path.join(dir, file))
+  for (const file of listFiles(dir).filter((f) => f !== 'map.json')) {
+    const content = system ? atCurrentComponents(system, dir, file) : fs.readFileSync(path.join(dir, file))
     files[file] = clean && file.endsWith('.html') ? Buffer.from(stripMapAttributes(content.toString('utf8'))) : content
   }
   return zipSync(files)

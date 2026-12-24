@@ -29,12 +29,25 @@ export function useProject() {
   }, [])
 
   useEffect(() => {
-    void load()
-    const events = new EventSource('/api/events')
-    events.onmessage = () => {
-      void load()
+    let events: EventSource
+    let retry: ReturnType<typeof setTimeout>
+    // Read again on every connection: changes made while there was none are not told.
+    const connect = () => {
+      events = new EventSource('/api/events')
+      events.onopen = () => void load()
+      events.onmessage = () => void load()
+      // A browser gives up for good when the server answers with an error, as while it restarts.
+      events.onerror = () => {
+        if (events.readyState !== EventSource.CLOSED) return
+        retry = setTimeout(connect, 2000)
+      }
     }
-    return () => events.close()
+    void load()
+    connect()
+    return () => {
+      clearTimeout(retry)
+      events.close()
+    }
   }, [load])
 
   const files = state && [state.path, state.versions.at(-1)?.hash, state.systemVersions.at(-1)?.number].join()

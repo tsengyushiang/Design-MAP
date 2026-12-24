@@ -25,6 +25,7 @@ export function SystemVersionRow({ version, current, shown, onShow, onRestore }:
         {current && <span className="chip">{t('system.current')}</span>}
       </p>
       {number === 1 && <p>{t('system.first')}</p>}
+      {version.message && <p>{version.message}</p>}
       {items.length > 0 && (
         <ul>
           {items.map((item) => (

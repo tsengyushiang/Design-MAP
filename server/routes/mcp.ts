@@ -1,7 +1,34 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { actions, runAction } from '../actions/index.ts'
+import { actions, projectArgument, runAction } from '../actions/index.ts'
 import { requireTrusted } from '../middleware/security.ts'
+import { AppError } from '../lib/errors.ts'
+import { isProject, projectRoot } from '../services/project.ts'
+import { config } from '../config.ts'
+import { announce } from '../services/comments.ts'
+import { RULES } from '../services/templates.ts'
+
+const INSTRUCTIONS = `Design MAP: screens people can use and comment on. Projects are static HTML with real CSS and
+JavaScript.
+
+Every call carries "prompt": what the user typed last, word for word and complete. It is the record
+people read later, so never shorten, translate or reword it. Call get_context first: it returns the
+brief and the latest messages about the project.
+The user writes comments on the screens and submits them: get_prompt takes them. A result may carry a
+notice that some arrived: follow it. The person watches the brief while you work: call
+update_brief as soon as something is decided or left open.
+
+Every call names its project. If the user did not say which project is meant, ask them; list_projects
+shows the names. Never guess.
+
+Changes to the design system apply at once, but a person saves them as a version. Give every such
+call a summary: one sentence, in the language of the user, saying what changed.
+
+Read README.md and terminology.yaml before changing files. To bring in existing HTML, analyse it,
+split it, add data-map-key and data-map-item, work out the steps, and upload everything with
+import_project. get_prompt gives the requests people made.
+
+${RULES}`
 
 interface Message {
   id?: number | string
@@ -12,11 +39,35 @@ interface Message {
 const tools = () =>
   Object.entries(actions)
     .filter(([, action]) => action.mcp)
-    .map(([name, action]) => ({
-      name,
-      description: action.description,
-      inputSchema: z.toJSONSchema(action.input, { io: 'input' }),
-    }))
+    .map(([name, action]) => ({ name, description: action.description, inputSchema: schema(name, action.input) }))
+
+/** Says, along with a result, that comments were submitted since the agent last heard. */
+function notices(name: string, args: unknown) {
+  const project = (args as { project?: unknown } | undefined)?.project
+  if (typeof project !== 'string' || /^(get_prompt|list_comments|delete_project)$/.test(name)) return []
+  const dir = projectRoot(config.dataDir, project)
+  const count = isProject(dir) ? announce(dir, config.systemDir) : 0
+  if (!count) return []
+  const text = `Notice: the user submitted ${count} comment(s). If you are checking for comments, take them with get_prompt and do them all. If you are in the middle of another request, do not take your next step yet: ask the user whether to do the comments first.`
+  return [{ type: 'text', text }]
+}
+
+/** The input of a tool as agents see it: with the message it is for, and the project. */
+function schema(name: string, input: z.ZodObject) {
+  const json = z.toJSONSchema(input, { io: 'input' }) as { properties?: object; required?: string[] }
+  const prompt = {
+    type: 'string',
+    description:
+      "The user's latest message, word for word and complete, not a summary. The same on every call made for it",
+  }
+  const project = { type: 'string', description: 'Name of the project this call is for' }
+  const added = { prompt, ...(projectArgument(name) === 'project' && { project }) }
+  return {
+    ...json,
+    properties: { ...added, ...json.properties },
+    required: [...new Set([...Object.keys(added), ...(json.required ?? [])])],
+  }
+}
 
 /** One JSON-RPC message of the Model Context Protocol. Returns null for notifications. */
 export function handleMcp({ id, method, params }: Message): object | null {
@@ -27,8 +78,7 @@ export function handleMcp({ id, method, params }: Message): object | null {
       protocolVersion: params?.protocolVersion ?? '2025-06-18',
       capabilities: { tools: {} },
       serverInfo: { name: 'design-map', version: '1.0.0' },
-      instructions:
-        'Design MAP. Open a project, then read README.md and terminology.yaml before changing files. Tokens, terminology, component styles and shared components are one design system for all projects: screens must follow it, and you change it only with its own tools. For tabs, accordions and panels use the hidden attribute and add_interaction with show, hide or toggle, never JavaScript.',
+      instructions: INSTRUCTIONS,
     })
   }
   if (method === 'ping') return reply({})
@@ -36,10 +86,14 @@ export function handleMcp({ id, method, params }: Message): object | null {
   if (method === 'tools/call') {
     try {
       const result = runAction(params?.name ?? '', params?.arguments, 'mcp')
-      const text = typeof result === 'string' ? result : JSON.stringify(result)
-      return reply({ content: [{ type: 'text', text }] })
+      const text = typeof result === 'string' ? result : result === null ? 'Done' : JSON.stringify(result)
+      return reply({ content: [{ type: 'text', text }, ...notices(params?.name ?? '', params?.arguments)] })
     } catch (error) {
-      return reply({ content: [{ type: 'text', text: (error as Error).message }], isError: true })
+      // Other errors can name folders of the server.
+      const known = error instanceof AppError
+      if (!known) console.error(error)
+      const text = known ? error.message : 'The call failed'
+      return reply({ content: [{ type: 'text', text }], isError: true })
     }
   }
   return { jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found' } }

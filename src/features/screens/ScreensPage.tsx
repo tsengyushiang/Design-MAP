@@ -1,196 +1,175 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { Comment, Interaction } from '../../../shared/types.ts'
 import type { PageProps } from '../../api/types.ts'
 import { useFeedback } from '../../components/feedback.ts'
 import type { PreviewMessage } from '../../components/Preview.tsx'
-import { useDraft } from '../../components/useDraft.ts'
-import { parseScreenHref } from '../shell/screenLink.ts'
-import { Suggestions } from '../suggestions/Suggestions.tsx'
-import { CommentList } from './CommentList.tsx'
+import { featurePath } from '../shell/screenLink.ts'
+import { Activity } from './Activity.tsx'
 import { Composer } from './Composer.tsx'
+import { Drafts } from './Drafts.tsx'
 import { FirstHint } from './FirstHint.tsx'
 import { HandOff } from './HandOff.tsx'
-import { markers } from './markers.ts'
-import { EMPTY, fill, mentioned, NOTHING, type Writing } from './placeholders.ts'
 import { ScreenList } from './ScreenList.tsx'
 import { Stage } from './Stage.tsx'
+import { StepList, useStepText } from './StepList.tsx'
+import { useMarking } from './useMarking.ts'
 import { Violations } from './Violations.tsx'
-import { elementKind, WIDTHS, type Mode, type Selection } from './types.ts'
 
 export function ScreensPage({ state, act, revision }: PageProps) {
   const { t } = useTranslation()
   const { notify } = useFeedback()
-  // Other pages link to a screen, or to one element on it.
-  const [link] = useState(() => parseScreenHref(location.hash))
-  const [screen, setScreen] = useState(link.screen)
-  const [width, setWidth] = useState(WIDTHS.desktop.width)
-  const [mode, setMode] = useState<Mode>(link.element ? 'comment' : 'preview')
-  const [selected, setSelected] = useState<Selection | null>(() =>
-    link.element ? { id: link.element, text: link.text, tag: '', screen: link.screen, scroll: true } : null,
-  )
-  const [elementState, setElementState] = useState('default')
-  const [modal, setModal] = useState('')
+  const words = useStepText()
+  const [screen, setScreen] = useState('')
   const [reveal, setReveal] = useState(false)
-  const [caret, setCaret] = useState<{ at: number } | null>(null)
-  // One comment in the making per project. It stays while other elements and screens are visited.
-  const [draft, setDraft] = useDraft(`${state.path}\0comment`, '')
-  const writing: Writing = draft ? JSON.parse(draft.text) : NOTHING
-  const setWriting = (next: Writing) => setDraft(next.text ? { text: JSON.stringify(next), base: '' } : null)
-
-  // A link followed while this page is shown.
-  useEffect(() => {
-    const follow = () => {
-      const next = parseScreenHref(location.hash)
-      if (!next.screen) return
-      setScreen(next.screen)
-      if (next.element) setMode('comment')
-      setModal('')
-      setElementState('default')
-      setSelected(
-        next.element ? { id: next.element, text: next.text, tag: '', screen: next.screen, scroll: true } : null,
-      )
-    }
-    addEventListener('hashchange', follow)
-    return () => removeEventListener('hashchange', follow)
-  }, [])
-
-  /** Turns annotating on or off. What is open in the preview stays open. */
-  const onKey = (key: string) => {
-    if (key === 'c' || key === 'C') setMode(mode === 'comment' ? 'preview' : 'comment')
-    if (key === 'Escape') setMode('preview')
-  }
-  const latestKey = useRef(onKey)
-  latestKey.current = onKey
-  useEffect(() => {
-    const press = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || (event.target as Element).closest('input, textarea, select')) return
-      latestKey.current(event.key)
-    }
-    addEventListener('keydown', press)
-    return () => removeEventListener('keydown', press)
-  }, [])
-
+  const [step, setStep] = useState('')
+  const [unseen, setUnseen] = useState<string[]>([])
+  /** Frames everything on the screen that has a step. */
+  const [marked, setMarked] = useState(false)
+  /** The step the comment being written is about. */
+  const [about, setAbout] = useState('')
+  const [missing, setMissing] = useState<string[]>([])
   const { map } = state
   const active =
     map.screens.find((s) => s.id === screen) ?? map.screens.find((s) => s.id === map.start) ?? map.screens[0]
+  const marking = useMarking({
+    draftKey: `${state.path}\0comment`,
+    place: active?.id ?? '',
+    revision,
+    onPick: () => setAbout(''),
+  })
   if (!active) return null
-  const open = map.screens.some((s) => s.id === modal) ? modal : ''
-  // What is in front: the open modal, or else the screen.
-  const front = open || active.id
   const commentsOn = (name: string) => state.comments.filter((c) => c.screen === name)
-  const commenting = mode === 'comment'
 
   const go = (name: string) => {
+    if (name === active.id) return
     setScreen(name)
-    setSelected(null)
-    setModal('')
-    setElementState('default')
+    marking.setSelected(null)
+    marking.thaw()
   }
 
-  /** `from` is the screen the message came from: the main one or the open modal. */
-  const onMessage = (from: string) => (message: PreviewMessage) => {
-    if (message.type === 'key') onKey(message.key)
-    if (message.type === 'select') {
-      if (EMPTY.test(writing.text)) {
-        const name = message.text.slice(0, 20) || t(`element.${elementKind(message.tag)}`)
-        const next = fill(writing, message.id, from, name)
-        setWriting(next.writing)
-        setCaret({ at: next.caret })
-      } else {
-        setSelected({ ...message, screen: from })
-        setElementState('default')
-      }
+  const onMessage = (message: PreviewMessage) => {
+    marking.onMessage(message)
+    if (message.type === 'ready' && message.screen) go(message.screen)
+    if (message.type === 'located') {
+      setMissing(message.missing)
+      setUnseen(message.unseen)
     }
-    if (message.type !== 'trigger') return
-    // Changes of blocks happen in the preview itself.
-    const link = map.interactions.find((i) => !i.targets && i.from === from && message.ids.includes(i.element))
-    if (link?.type === 'navigate') go(link.to)
-    else if (link) setModal(link.to)
   }
 
   const addComment = async () => {
-    const refs = mentioned(writing)
-    // About the chosen element, or else the first place pointed at, or else the whole screen.
-    const about = selected ?? refs[0]
-    const input = {
-      screen: about?.screen ?? front,
-      elementId: about?.id,
-      comment: writing.text,
-      state: selected ? elementState : 'default',
-      viewport: Object.values(WIDTHS).find((s) => s.width === width)?.viewport,
-      refs,
-    }
+    const input = { ...marking.input(), step: about || undefined }
     if ((await act('add_comment', input)) === undefined) return
-    setDraft(null)
-    setSelected(null)
+    marking.done()
+    setAbout('')
     notify(t('notice.commentAdded'))
   }
 
-  const linked = (from: string) => map.interactions.filter((i) => i.from === from).map((i) => i.element)
-  const config = (name: string) => ({
-    mode,
-    reveal,
-    selected: commenting && selected?.screen === name ? selected.id : undefined,
-    picked: commenting
-      ? mentioned(writing)
-          .filter((r) => r.screen === name)
-          .map((r) => r.id)
-      : [],
-    markers: markers(commentsOn(name)),
-    linked: commenting ? [] : linked(name),
-    actions: map.interactions.filter((i) => i.from === name && i.targets),
-  })
+  const showComment = (c: Comment) => {
+    setScreen(c.screen)
+    setStep(c.step ?? '')
+    marking.show(c, c.screen)
+  }
+
+  const selectStep = (next: Interaction) => {
+    if (marking.held) marking.release()
+    go(next.from)
+    setStep(next.id)
+  }
+
+  const aboutStep = map.interactions.find((i) => i.id === about)
+  const current = map.interactions.find((i) => i.id === step && i.from === active.id)
+  const perStep = new Map(
+    map.interactions.map((i) => [
+      i.id,
+      state.comments.filter((c) => c.step === i.id && c.status !== 'resolved').length,
+    ]),
+  )
 
   return (
     <main className="screens">
-      <ScreenList state={state} act={act} active={active.id} editable onOpen={go} />
-      <Stage
-        screen={active.id}
-        modal={open}
-        revision={revision}
-        width={width}
-        mode={mode}
-        config={{
-          ...config(active.id),
-          state: elementState,
-          scroll: selected?.scroll,
+      <ScreenList
+        state={state}
+        act={act}
+        active={active.id}
+        editable
+        onOpen={(name) => {
+          setStep('')
+          go(name)
         }}
-        modalConfig={config(open)}
-        hiddenCount={state.hidden[front]?.length ?? 0}
+      >
+        <StepList
+          steps={map.interactions}
+          screen={active.id}
+          selected={step}
+          unseen={unseen}
+          comments={perStep}
+          onSelect={selectStep}
+          onComment={(next) => {
+            selectStep(next)
+            marking.setSelected(null)
+            setAbout(next.id)
+            marking.focusBox()
+          }}
+        />
+      </ScreenList>
+      <Stage
+        {...marking.stage}
+        path={featurePath(active.id)}
+        revision={revision + marking.reload}
+        config={{
+          ...marking.config(commentsOn(active.id)),
+          reveal,
+          actions: marked,
+          // Asked about so that steps not on the screen yet are marked before one is chosen.
+          steps: map.interactions
+            .filter((i) => i.from === active.id)
+            .map((i) => ({ id: i.id, at: { id: i.element, item: i.item, key: i.key, selector: i.selector } })),
+          // Framed on the screen, with what should happen beside it.
+          step: current && { id: current.element, item: current.item, key: current.key, selector: current.selector },
+          note: current && [words(current).expected, current.notes].filter(Boolean).join('\n'),
+        }}
+        stepCount={map.interactions.filter((i) => i.from === active.id).length}
+        marked={marked}
+        onMarked={setMarked}
+        hiddenCount={state.hidden[active.id]?.length ?? 0}
         reveal={reveal}
         onReveal={setReveal}
-        onWidth={setWidth}
-        onMode={setMode}
-        onCloseModal={() => setModal('')}
         onMessage={onMessage}
         notice={<Violations key={active.id} problems={state.violations[active.id] ?? []} />}
       />
       <aside>
-        <div className="aside-body">
+        <Activity
+          state={state}
+          act={act}
+          missing={missing}
+          screen={active.id}
+          selected={marking.selected?.at.id}
+          onShow={showComment}
+        >
           {map.screens.length === 1 && !state.comments.length && <FirstHint project={state.name} />}
+        </Activity>
+        <Drafts
+          act={act}
+          comments={state.comments.filter((c) => c.status === 'draft')}
+          missing={missing}
+          screen={active.id}
+          selected={marking.selected?.at.id}
+          onShow={showComment}
+        />
+        <div className="dock">
           <Composer
-            writing={writing}
-            onWriting={setWriting}
-            selected={selected}
-            onClear={() => setSelected(null)}
-            annotating={commenting}
-            onPoint={() => setMode('comment')}
-            caret={caret}
+            {...marking.composer}
+            selected={marking.selected}
+            step={aboutStep && words(aboutStep).action}
+            onClear={() => {
+              marking.setSelected(null)
+              setAbout('')
+            }}
             onSubmit={() => void addComment()}
           />
-          <Suggestions state={state} act={act} revision={revision} />
-          <CommentList
-            act={act}
-            comments={commentsOn(front)}
-            selected={selected?.id}
-            onShow={(c) => {
-              setMode('comment')
-              setSelected({ id: c.elementId, text: c.elementText, tag: '', screen: c.screen, scroll: true })
-              setElementState(c.state)
-            }}
-          />
         </div>
-        <HandOff act={act} comments={state.comments} />
+        <HandOff act={act} comments={state.comments} project={state.name} />
       </aside>
     </main>
   )

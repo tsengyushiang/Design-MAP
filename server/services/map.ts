@@ -1,172 +1,219 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
-import { REGION_TYPES } from '../../shared/constants.ts'
-import type { Interaction, RegionType, SiteMap } from '../../shared/types.ts'
+import { STEP_TYPES, TRIGGERS } from '../../shared/constants.ts'
+import type { Interaction, Problem, SiteMap } from '../../shared/types.ts'
 import { AppError } from '../lib/errors.ts'
-import { writeJson } from '../lib/files.ts'
+import { listFiles, writeJson } from '../lib/files.ts'
 import { attr, bodyElements, textOf } from '../lib/html.ts'
-import { screenFile, screenNames } from './screens.ts'
+import { screenNames, screenPath } from './screens.ts'
 
-const storedMap = z.object({
-  start: z.string().optional(),
-  screens: z.array(z.object({ id: z.string(), kind: z.enum(['page', 'modal']) })).optional(),
-  interactions: z
-    .array(
-      z.object({
-        id: z.string(),
-        from: z.string(),
-        element: z.string(),
-        trigger: z.literal('click').default('click'),
-        type: z.enum(['open-modal', 'navigate', ...REGION_TYPES]),
-        targets: z.array(z.string()).optional(),
-        to: z.string(),
-        description: z.string().default(''),
-      }),
-    )
-    .optional(),
+/**
+ * map.json is the usage guide: ordered steps that say where to act and what comes of it.
+ * The project's JavaScript does the work; the map only records it.
+ */
+const step = z.object({
+  id: z.string().optional(),
+  from: z.string(),
+  element: z.string().default(''),
+  item: z.string().optional(),
+  key: z.string().optional(),
+  selector: z.string().optional(),
+  trigger: z.enum(TRIGGERS).default('click'),
+  keyName: z.string().optional(),
+  type: z.enum(STEP_TYPES).default('update'),
+  to: z.string().optional(),
+  target: z.string().optional(),
+  description: z.string().default(''),
+  notes: z.string().default(''),
+  order: z.number().optional(),
 })
 
-export function checkMap(text: string) {
+export type StepInput = z.input<typeof step>
+
+const storedMap = z.object({ start: z.string().optional(), interactions: z.array(z.unknown()).default([]) })
+
+/** Reads a map as far as it can. What cannot be read is reported, not refused. */
+export function parseMap(text: string): { start?: string; steps: z.output<typeof step>[]; problems: Problem[] } {
   let data: unknown
   try {
     data = JSON.parse(text)
   } catch {
-    throw new AppError('mapNotJson')
+    return { steps: [], problems: [{ code: 'mapNotJson', params: {} }] }
   }
   const parsed = storedMap.safeParse(data)
-  if (!parsed.success) throw new AppError('invalidMap', { detail: z.prettifyError(parsed.error) })
-  return parsed.data
+  if (!parsed.success) {
+    return { steps: [], problems: [{ code: 'invalidMap', params: { detail: z.prettifyError(parsed.error) } }] }
+  }
+  const problems: Problem[] = []
+  const steps = parsed.data.interactions.flatMap((entry, i) => {
+    const one = step.safeParse(entry)
+    if (one.success) return [one.data]
+    problems.push({ code: 'invalidMap', params: { detail: `step ${i + 1}: ${z.prettifyError(one.error)}` } })
+    return []
+  })
+  return { start: parsed.data.start, steps, problems }
 }
 
-function readStored(root: string): z.infer<typeof storedMap> {
-  const file = path.join(root, 'map.json')
-  if (!fs.existsSync(file)) return {}
-  try {
-    return checkMap(fs.readFileSync(file, 'utf8'))
-  } catch (error) {
-    console.error((error as Error).message)
-    return {}
+const nextId = (used: (string | undefined)[]) => `i${Math.max(0, ...used.map((id) => Number(id?.slice(1)) || 0)) + 1}`
+
+/** Fills in what a stored step may leave out: its ID, order and the screen it stays on. */
+function complete(steps: z.output<typeof step>[]): Interaction[] {
+  const done: Interaction[] = []
+  for (const [i, entry] of steps.entries()) {
+    const id = entry.id ?? nextId([...done.map((s) => s.id), ...steps.map((s) => s.id)])
+    const to = entry.type === 'navigate' ? (entry.to ?? entry.from) : entry.from
+    done.push({ ...entry, id, to, order: entry.order ?? i + 1 })
   }
+  return done.sort((a, b) => a.order - b.order)
 }
 
 export function readMap(root: string): SiteMap {
-  const stored = readStored(root)
+  const file = path.join(root, 'map.json')
+  const stored = fs.existsSync(file) ? parseMap(fs.readFileSync(file, 'utf8')) : parseMap('{}')
   const names = screenNames(root)
   return {
     start: names.includes(stored.start ?? '') ? stored.start! : names.includes('home') ? 'home' : (names[0] ?? ''),
-    screens: names.map((id) => ({
-      id,
-      file: `screens/${id}.html`,
-      kind: stored.screens?.find((s) => s.id === id)?.kind ?? 'page',
-    })),
-    interactions: stored.interactions ?? [],
+    screens: names.map((id) => ({ id, file: screenPath(id) })),
+    interactions: complete(stored.steps),
   }
 }
 
-/** Adds the tag and text of each interaction's element. */
-export function describeElements(root: string, map: SiteMap): SiteMap {
-  const interactions = map.interactions.map((link) => {
-    const file = path.join(root, 'screens', `${link.from}.html`)
-    const source = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
-    const found = new Map(bodyElements(source).map((e) => [attr(e, 'data-map-id'), e]))
-    const describe = (id: string) => {
-      const element = found.get(id)
-      return { id, tag: element?.tagName ?? '', text: element ? textOf(element).slice(0, 60) : '' }
+export function writeMap(root: string, { start, interactions }: Pick<SiteMap, 'start' | 'interactions'>) {
+  // What is only worked out for people is not stored.
+  const derived = ['elementTag', 'elementText', 'broken']
+  const stored = interactions.map((i) => Object.fromEntries(Object.entries(i).filter(([k]) => !derived.includes(k))))
+  writeJson(path.join(root, 'map.json'), { start, interactions: stored })
+}
+
+export function setStart(root: string, name: string) {
+  if (!screenNames(root).includes(name)) throw new AppError('screenNotFound', {}, 404)
+  writeMap(root, { ...readMap(root), start: name })
+}
+
+function elementsOf(root: string, screen: string) {
+  const file = path.join(root, screenPath(screen))
+  return fs.existsSync(file) ? bodyElements(fs.readFileSync(file, 'utf8')) : []
+}
+
+/** The keys that JavaScript of a screen and of components puts on the elements it makes. */
+function scriptKeys(root: string, screen: string): Set<string> {
+  const files = [...listFiles(root, `features/${screen}`), ...listFiles(root, 'components')]
+  return new Set(
+    files
+      .filter((f) => f.endsWith('.js'))
+      .flatMap((f) =>
+        [...fs.readFileSync(path.join(root, f), 'utf8').matchAll(/data-map-key=\\?["']([^"'\\$]+)/g)].map((m) => m[1]),
+      ),
+  )
+}
+
+/** An element given by data-map-id or by key, as its data-map-id. Null when neither is there. */
+function findElement(elements: ReturnType<typeof bodyElements>, ref: string): string | null {
+  const found =
+    elements.find((e) => attr(e, 'data-map-id') === ref) ?? elements.find((e) => attr(e, 'data-map-key') === ref)
+  return (found && attr(found, 'data-map-id')) || null
+}
+
+/**
+ * Agents name elements by key, as they do not know the IDs. Turns keys into IDs. For an element
+ * that JavaScript makes, the ID is that of its static parent, and the key stays.
+ */
+export function locate(root: string, entry: Interaction): Interaction {
+  const elements = elementsOf(root, entry.from)
+  const next = { ...entry }
+  const direct = findElement(elements, entry.element)
+  const body = elements[0] ? (attr(elements[0], 'data-map-id') ?? '') : ''
+  const key = entry.key ?? (direct ? undefined : entry.element)
+  if (entry.key || (!direct && key && scriptKeys(root, entry.from).has(key))) {
+    next.key = key
+    const anchor = findElement(elements, entry.element)
+    if (anchor) next.element = anchor
+    else if (body && (!entry.element || entry.element === key)) next.element = body
+    // A static element found by its key needs no locator of its own.
+    const fixed = elements.find((e) => attr(e, 'data-map-key') === key && !entry.item)
+    if (fixed && (!anchor || anchor === attr(fixed, 'data-map-id'))) {
+      next.element = attr(fixed, 'data-map-id')!
+      delete next.key
     }
-    const { tag, text } = describe(link.element)
-    const targetBlocks = link.targets?.map(describe)
-    return { ...link, elementTag: tag, elementText: text, ...(targetBlocks && { targetBlocks }) }
+  } else if (direct) {
+    next.element = direct
+  }
+  if (entry.target) next.target = findElement(elements, entry.target) ?? entry.target
+  return next
+}
+
+/** What is wrong with each step. A step without problems is left out. */
+export function stepProblems(root: string, map = readMap(root)): Map<string, Problem[]> {
+  const screens = new Set(map.screens.map((s) => s.id))
+  const found = new Map<string, Problem[]>()
+  for (const i of map.interactions) {
+    const problems: Problem[] = []
+    const report = (code: Problem['code'], screen: string, element = '') =>
+      problems.push({ code, params: { step: i.id, screen, element } })
+    if (!screens.has(i.from)) report('stepScreen', i.from)
+    else {
+      const elements = elementsOf(root, i.from)
+      const ids = new Set(elements.map((e) => attr(e, 'data-map-id')))
+      const name = i.key ?? i.element
+      if (!ids.has(i.element)) report('stepElement', i.from, name)
+      else if (
+        i.key &&
+        !scriptKeys(root, i.from).has(i.key) &&
+        !elements.some((e) => attr(e, 'data-map-key') === i.key)
+      )
+        report('stepElement', i.from, name)
+      if (i.target && !ids.has(i.target)) report('stepTarget', i.from, i.target)
+      if (!screens.has(i.to)) report('stepScreen', i.to)
+    }
+    if (problems.length) found.set(i.id, problems)
+  }
+  return found
+}
+
+/** Adds the tag and text of each step's element, and marks broken steps. */
+export function describeElements(root: string, map: SiteMap): SiteMap {
+  const problems = stepProblems(root, map)
+  const interactions = map.interactions.map((i) => {
+    const elements = elementsOf(root, i.from)
+    const element = i.key
+      ? elements.find((e) => attr(e, 'data-map-key') === i.key)
+      : elements.find((e) => attr(e, 'data-map-id') === i.element)
+    return {
+      ...i,
+      elementTag: element?.tagName ?? '',
+      // The text of a list of choices is all of them, so a field goes by its label.
+      elementText: !element
+        ? ''
+        : /^(select|input|textarea)$/.test(element.tagName)
+          ? (attr(element, 'aria-label') ?? '')
+          : textOf(element).slice(0, 60),
+      broken: problems.has(i.id),
+    }
   })
   return { ...map, interactions }
 }
 
-export const writeMap = (root: string, map: SiteMap) => writeJson(path.join(root, 'map.json'), map)
-
-export function setKind(root: string, name: string, kind = 'page') {
-  if (kind !== 'page' && kind !== 'modal') throw new AppError('badKind')
-  const map = readMap(root)
-  const screen = map.screens.find((s) => s.id === name)
-  if (!screen) throw new AppError('screenNotFound', {}, 404)
-  screen.kind = kind
-  writeMap(root, map)
-}
-
-export function setStart(root: string, name: string) {
-  const map = readMap(root)
-  if (!map.screens.some((s) => s.id === name)) throw new AppError('screenNotFound', {}, 404)
-  writeMap(root, { ...map, start: name })
-}
-
-const isRegion = (type: string): type is RegionType => (REGION_TYPES as readonly string[]).includes(type)
-
-const nextId = (interactions: Interaction[]) => `i${Math.max(0, ...interactions.map((i) => Number(i.id.slice(1)))) + 1}`
-
-const elementIds = (root: string, screen: string) =>
-  new Set(bodyElements(fs.readFileSync(screenFile(root, screen), 'utf8')).map((e) => attr(e, 'data-map-id')))
-
-/** Checks that an interaction points at things that exist. */
-function checkInteraction(root: string, map: SiteMap, next: Interaction) {
-  const screens = map.screens.map((s) => s.id)
-  if (!screens.includes(next.from) || !screens.includes(next.to)) throw new AppError('screenNotFound', {}, 404)
-  if (!['open-modal', 'navigate', ...REGION_TYPES].includes(next.type)) throw new AppError('badLinkType')
-  const ids = elementIds(root, next.from)
-  if (!ids.has(next.element)) throw new AppError('elementNotOnScreen', {}, 404)
-  if (!isRegion(next.type)) return
-  if (!next.targets?.length) throw new AppError('targetsNeeded')
-  const missing = next.targets.find((id) => !ids.has(id))
-  if (missing) throw new AppError('targetNotFound', { id: missing }, 404)
-}
-
-export function saveInteraction(root: string, input: Partial<Interaction>): Interaction {
+/** Adds or changes a step. A problem with it is returned, not refused. */
+export function saveInteraction(root: string, input: Partial<StepInput>) {
   const map = readMap(root)
   const old = map.interactions.find((i) => i.id === input.id)
   if (input.id && !old) throw new AppError('interactionNotFound', {}, 404)
   const given = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined))
-  const next = {
-    trigger: 'click',
-    description: '',
-    ...old,
-    ...given,
-    id: old?.id ?? nextId(map.interactions),
-  } as Interaction
-  // A change of blocks stays on its screen.
-  if (isRegion(next.type)) next.to = next.from
-  else delete next.targets
-  checkInteraction(root, map, next)
-  map.interactions = old ? map.interactions.map((i) => (i === old ? next : i)) : [...map.interactions, next]
-  writeMap(root, map)
-  return next
-}
-
-/** Replaces everything a click on one element does to blocks. Empty lists remove it. */
-export function setRegionActions(
-  root: string,
-  from: string,
-  element: string,
-  targets: Partial<Record<RegionType, string[]>>,
-  description = '',
-) {
-  const all = REGION_TYPES.flatMap((type) => targets[type] ?? [])
-  if (new Set(all).size !== all.length) throw new AppError('targetConflict')
-  const map = readMap(root)
-  const kept = map.interactions.filter((i) => !(i.from === from && i.element === element && isRegion(i.type)))
-  for (const type of REGION_TYPES) {
-    if (!targets[type]?.length) continue
-    const next: Interaction = {
-      id: nextId(kept),
-      from,
-      element,
-      trigger: 'click',
-      type,
-      to: from,
-      targets: targets[type],
-      description,
-    }
-    checkInteraction(root, map, next)
-    kept.push(next)
-  }
-  writeMap(root, { ...map, interactions: kept })
+  // A new element replaces the whole locator of the old one.
+  const previous =
+    old && given.element !== undefined ? { ...old, item: undefined, key: undefined, selector: undefined } : old
+  const parsed = step.safeParse({ ...previous, ...given })
+  if (!parsed.success) throw new AppError('invalidInput', { detail: z.prettifyError(parsed.error) })
+  const data = parsed.data
+  if (!screenNames(root).includes(data.from)) throw new AppError('screenNotFound', {}, 404)
+  const order = data.order ?? Math.max(0, ...map.interactions.map((i) => i.order)) + 1
+  const to = data.type === 'navigate' ? (data.to ?? data.from) : data.from
+  const next = locate(root, { ...data, id: old?.id ?? nextId(map.interactions.map((i) => i.id)), to, order })
+  if (next.type !== 'open-modal') delete next.target
+  const interactions = old ? map.interactions.map((i) => (i.id === old.id ? next : i)) : [...map.interactions, next]
+  writeMap(root, { ...map, interactions })
+  return { interaction: next, problems: stepProblems(root).get(next.id) ?? [] }
 }
 
 export function deleteInteraction(root: string, id: string) {

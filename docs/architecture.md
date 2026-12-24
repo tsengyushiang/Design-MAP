@@ -28,13 +28,23 @@ Dependencies point one way: routes → actions → services → lib.
 ## Design system
 
 `services/system.ts` owns the shared store and copies it into projects; `services/seed.ts` creates
-it once; `services/compliance.ts` checks screens against it. An operation that changes it goes
+it once; `services/compliance.ts` checks pages against it. An operation that changes it goes
 through `changeSystem` in `services/workspace.ts`, which records the version and updates every
 project.
 
+| Service | What it does |
+|---|---|
+| `components` | Demo pages and variants; writes copies on pages, matched by `data-map-key` |
+| `library` | What agents do with components, with their warnings |
+| `pages` | Adds the links a page needs to shared files |
+| `screens` | Feature folders and `index.html` |
+| `map` | Steps of the usage guide |
+| `files` | `update_file`, `delete_file`, `upload_asset`, `import_project` |
+| `check` | Keys, paths, broken references and steps |
+| `migrate` | Moves projects and systems of earlier releases to feature and component folders |
+
 The web app has two areas, listed in `src/features/shell/pages.ts`: project pages (`#screens`)
-and system pages (`#system/tokens`). The system area uses `/preview/~system/`, whose components
-screen is built by `preview/sample.ts`.
+and system pages (`#system/tokens`). The system area previews files under `/preview/~system/`.
 
 ## Storage
 
@@ -46,10 +56,12 @@ the versions people see, one per prompt sent. `lib/diff.ts` compares lines for t
 
 ## Preview
 
-A screen is shown in a sandboxed frame where project scripts cannot run. `preview/render.ts` adds
-the only script on the way out: it marks and selects elements, follows links, applies show, hide
-and toggle interactions, marks the chosen tab, forwards shortcut keys and, for map thumbnails,
-reports where the clickable elements are. Previews are reloaded only when files change.
+A page is shown in a sandboxed frame without an origin, where the project's scripts run.
+`preview/render.ts` adds one script first in the head on the way out. While annotating or frozen it
+catches events before the project hears them. It locates and marks elements (again when the page
+changes), holds states, delays timers while frozen, replays the clicks of a comment, forwards
+shortcut keys and reports which screen a link led to. It also stands in for `localStorage`, which a
+page without an origin does not have. Previews are reloaded only when files change.
 
 ## Deployment
 

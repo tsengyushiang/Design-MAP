@@ -1,0 +1,408 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { after, test } from 'node:test'
+import type { Comment, ComponentInfo, Interaction, SiteMap } from '../shared/types.ts'
+
+const data = fs.mkdtempSync(path.join(os.tmpdir(), 'map-mcp-'))
+process.env.DATA_DIR = data
+const { runAction } = await import('../server/actions/index.ts')
+const { handleMcp } = await import('../server/routes/mcp.ts')
+const { getState, prepareSystem } = await import('../server/services/workspace.ts')
+const { atCurrentComponents, versionRoot } = await import('../server/services/history.ts')
+prepareSystem()
+
+after(() => fs.rmSync(data, { recursive: true, force: true }))
+
+const read = (file: string) => fs.readFileSync(path.join(data, 'shop', file), 'utf8')
+const agent = <T = unknown>(action: string, args: object = {}) =>
+  runAction(action, { prompt: '做一個使用者列表', project: 'shop', ...args }, 'mcp') as T
+/** A comment that is already submitted, as most tests here need it. */
+const comment = (args: object) => {
+  const added = agent<Comment>('add_comment', args)
+  runAction('submit_comments', { ids: [added.id] }, 'app')
+  return added
+}
+const idOf = (source: string, key: string) =>
+  new RegExp(`<[^>]*data-map-key="${key}"[^>]*>`).exec(source)?.[0].match(/data-map-id="([^"]+)"/)?.[1]
+const ids = (source: string) => [...source.matchAll(/data-map-id="([^"]+)"/g)].map((m) => m[1])
+
+const page = (body: string, head = '') =>
+  `<!doctype html><html><head><meta charset="utf-8"><title>t</title>${head}</head><body>${body}</body></html>\n`
+const users = page(
+  `<main class="card"><h1>Users</h1>
+<button class="button" type="button" data-map-key="add">Add</button>
+<button class="button" type="button">Sort</button>
+<a href="../about/about.html" data-map-key="about">About</a>
+<ul id="list"></ul></main>`,
+  '<link rel="stylesheet" href="users.css">',
+)
+const script = `document.getElementById('list').innerHTML = '<li data-map-item="u1"><button data-map-key="remove">Delete</button></li>'\n`
+
+test('takes no call without the message it is for', () => {
+  assert.throws(() => runAction('list_projects', {}, 'mcp'), /prompt/)
+  assert.throws(() => agent('create_project', { path: 'early', prompt: ' ' }), /prompt/)
+  const { result } = handleMcp({ id: 3, method: 'tools/list' }) as {
+    result: { tools: { name: string; inputSchema: { required: string[] } }[] }
+  }
+  assert.ok(result.tools.every((t) => t.inputSchema.required.includes('prompt')))
+})
+
+test('offers the new tools and none of the removed ones', () => {
+  const { result } = handleMcp({ id: 1, method: 'tools/list' }) as { result: { tools: { name: string }[] } }
+  const names = result.tools.map((t) => t.name)
+  for (const name of ['import_project', 'delete_file', 'upload_asset']) assert.ok(names.includes(name), name)
+  for (const name of ['set_kind', 'set_hidden', 'get_styles', 'save_styles']) assert.ok(!names.includes(name), name)
+  const hello = handleMcp({ id: 2, method: 'initialize' }) as { result: { instructions: string } }
+  assert.match(hello.result.instructions, /data-map-item/)
+  assert.doesNotMatch(hello.result.instructions, /never JavaScript|No JavaScript/i)
+})
+
+test('imports a split project and its map in one call, with warnings', () => {
+  const result = agent<{ screens: string[]; warnings: string[] }>('import_project', {
+    project: 'shop',
+    files: [
+      { file: 'features/users/users.html', content: users },
+      { file: 'features/users/users.js', content: script },
+      { file: 'features/users/users.css', content: '#list { margin: 0; }\n' },
+      { file: 'features/about/about.html', content: page('<p>About</p>') },
+      { file: 'components/badge/badge.html', content: '<span class="badge">New</span>' },
+      { file: 'components/badge/badge.css', content: '.badge { color: red; }\n' },
+    ],
+    map: {
+      start: 'users',
+      interactions: [
+        { from: 'users', element: 'add', type: 'update', description: 'A row appears' },
+        { from: 'users', element: 'about', type: 'navigate', to: 'about' },
+        { from: 'users', element: '', key: 'remove', item: 'u1', type: 'update' },
+        { from: 'users', element: 'ghost', type: 'update' },
+      ],
+    },
+  })
+  assert.deepEqual(result.screens, ['about', 'users'])
+  assert.ok(
+    result.warnings.some((w) => /button> "Sort" has no data-map-key/.test(w)),
+    result.warnings.join('\n'),
+  )
+  assert.ok(result.warnings.some((w) => /Step i4: element ghost/.test(w)))
+  const html = read('features/users/users.html')
+  assert.match(html, /href="\.\.\/\.\.\/components\/button\/button\.css"/)
+  assert.match(html, /src="users\.js"/)
+  assert.ok(ids(html).length > 4 && new Set(ids(html)).size === ids(html).length)
+  assert.ok(fs.existsSync(path.join(data, '.system/components/badge/badge.css')))
+  const map = agent<SiteMap>('get_map')
+  assert.deepEqual(
+    map.interactions.map((i) => i.order),
+    [1, 2, 3, 4],
+  )
+  assert.equal(map.interactions[0].element, idOf(html, 'add'))
+  assert.deepEqual([map.interactions[2].key, map.interactions[2].item], ['remove', 'u1'])
+  assert.deepEqual(
+    map.interactions.map((i) => i.broken),
+    [false, false, false, true],
+  )
+})
+
+test('refuses an import that leaves the project or overwrites the design system', () => {
+  for (const file of ['../x.html', 'styles/tokens.css', 'components/button/button.css']) {
+    assert.throws(() => agent('import_project', { files: [{ file, content: '' }] }), file)
+  }
+  assert.throws(
+    () => agent('import_project', { files: [{ file: 'features/a/a.html', content: page('<p style="x">a</p>') }] }),
+    { code: 'screenStyleAttribute' },
+  )
+  assert.ok(!fs.existsSync(path.join(data, 'shop/features/a')))
+})
+
+test('accepts a project without a map', () => {
+  const result = agent<{ warnings: string[] }>('import_project', {
+    project: 'bare',
+    files: [{ file: 'features/one/one.html', content: page('<p>One</p>') }],
+  })
+  assert.ok(result.warnings.some((w) => /no map/.test(w)))
+  runAction('open_project', { path: 'shop' }, 'app')
+})
+
+test('writes scripts, keeps IDs by key and warns about keys and references', () => {
+  const before = read('features/users/users.html')
+  const add = idOf(before, 'add')!
+  comment({ screen: 'users', elementId: add, comment: 'Green' })
+  // Rewritten without IDs, with the buttons the other way round.
+  const next = users
+    .replace('<button class="button" type="button" data-map-key="add">Add</button>\n', '')
+    .replace('</a>', '</a><button class="button" type="button" data-map-key="add">Add</button>')
+  const moved = agent<{ warnings: string[] }>('update_file', { file: 'features/users/users.html', content: next })
+  assert.equal(idOf(read('features/users/users.html'), 'add'), add)
+  assert.ok(!moved.warnings.some((w) => /removed|no longer/.test(w)), moved.warnings.join('\n'))
+
+  const removed = agent<{ warnings: string[] }>('update_file', {
+    file: 'features/users/users.html',
+    content: next.replace(/<button[^>]*data-map-key="add">Add<\/button>/, ''),
+  })
+  assert.ok(removed.warnings.some((w) => /"add" was removed/.test(w)))
+  assert.ok(removed.warnings.some((w) => /Comment r1 points at/.test(w)))
+  assert.ok(removed.warnings.some((w) => /Step i1 points at/.test(w)))
+  const twice = agent<{ warnings: string[] }>('update_file', {
+    file: 'features/users/users.html',
+    content: next.replace('</a>', '</a><button data-map-key="add">More</button>'),
+  })
+  assert.ok(twice.warnings.some((w) => /"add" is used twice/.test(w)))
+  agent('update_file', { file: 'features/users/users.html', content: next })
+  const js = agent<{ warnings: string[] }>('update_file', {
+    file: 'features/users/users.js',
+    content: `${script}fetch('x')\n`,
+  })
+  assert.ok(js.warnings.some((w) => /double-clicked/.test(w)))
+  agent('update_file', { file: 'features/users/users.js', content: script })
+  agent('update_file', { file: 'assets/words.yaml', content: 'a: 1\n' })
+})
+
+test('creates feature folders, uploads assets and deletes files', () => {
+  agent('create_screen', { name: 'settings', template: 'form' })
+  for (const extension of ['html', 'css', 'js']) read(`features/settings/settings.${extension}`)
+  assert.match(read('features/settings/settings.html'), /src="settings\.js"/)
+  agent('upload_asset', { file: 'assets/dot.png', data: Buffer.from('png').toString('base64') })
+  assert.equal(read('assets/dot.png'), 'png')
+  assert.throws(() => agent('upload_asset', { file: 'assets/x.exe', data: '' }), { code: 'assetFileOnly' })
+  assert.throws(() => agent('upload_asset', { file: 'assets/f.woff2', data: '' }), { code: 'fontFamilyNeeded' })
+  agent('delete_file', { file: 'assets/dot.png' })
+  agent('delete_file', { file: 'features/settings/settings.html' })
+  assert.ok(!fs.existsSync(path.join(data, 'shop/features/settings')))
+  assert.throws(() => agent('delete_file', { file: 'styles/tokens.css' }), { code: 'systemFile' })
+})
+
+test('creates components and lets every copy follow, by key', () => {
+  const dialog = (buttons: string) => `<div class="choice"><h2 data-map-prop="title">Sure?</h2>${buttons}</div>`
+  const save = '<button type="button" data-map-key="save">Save</button>'
+  const cancel = '<button type="button" data-map-key="cancel">Cancel</button>'
+  const made = agent<{ warnings: string[] }>('create_component', {
+    name: 'choice',
+    html: dialog(save + cancel),
+    css: '.choice { margin: 0; }\n.choice button:hover { color: red; }\n',
+    js: '/* none */\n',
+    description: 'Asks to confirm',
+    summary: 'A confirm dialog',
+  })
+  assert.deepEqual(made.warnings, [])
+  agent('insert_component', { name: 'choice', screen: 'users' })
+  agent('insert_component', { name: 'choice', screen: 'about' })
+  let html = read('features/users/users.html')
+  assert.match(html, /<div[^>]*data-map-component="choice"/)
+  assert.match(html, /<div[^>]*data-map-component-version="1"/)
+  assert.match(html, /components\/choice\/choice\.js/)
+  const saveId = idOf(html, 'save')!
+  // Words the page chose for a prop stay.
+  agent('update_file', { file: 'features/users/users.html', content: html.replace('>Sure?<', '>Delete user?<') })
+  comment({ screen: 'users', elementId: saveId, comment: 'Bigger' })
+
+  const swapped = agent<{ warnings: string[] }>('update_component', {
+    name: 'choice',
+    html: dialog(cancel + save),
+    summary: 'Swapped',
+  })
+  assert.deepEqual(swapped.warnings, [])
+  html = read('features/users/users.html')
+  assert.equal(idOf(html, 'save'), saveId)
+  assert.ok(html.indexOf('data-map-key="cancel"') < html.indexOf('data-map-key="save"'))
+  assert.match(html, />Delete user\?</)
+  assert.match(html, /data-map-component-version="2"/)
+  assert.match(read('features/about/about.html'), /data-map-component-version="2"/)
+
+  const lost = agent<{ warnings: string[] }>('update_component', {
+    name: 'choice',
+    html: dialog(cancel),
+    summary: 'No save',
+  })
+  assert.ok(lost.warnings.some((w) => /"save" was removed/.test(w)))
+  assert.ok(lost.warnings.some((w) => /Comment r\d+ points at/.test(w)))
+
+  const [info] = agent<ComponentInfo[]>('list_components').filter((c) => c.name === 'choice')
+  assert.deepEqual(info.states, ['default', 'hover'])
+  assert.equal(info.description, 'Asks to confirm')
+  assert.equal(info.copies.length, 2)
+  assert.match(agent<{ js: string }>('get_component', { name: 'choice' }).js, /none/)
+  assert.match(read('components/choice/choice.js'), /none/)
+
+  // An old version is shown with the component as it is now.
+  const first = versionRoot(path.join(data, 'shop'), 1)
+  assert.match(
+    atCurrentComponents(path.join(data, '.system'), first, 'components/choice/choice.css').toString(),
+    /choice/,
+  )
+  const old = versionRoot(path.join(data, 'shop'), getState().versions.at(-4)!.number)
+  assert.doesNotMatch(
+    atCurrentComponents(path.join(data, '.system'), old, 'features/users/users.html').toString(),
+    /data-map-key="save"/,
+  )
+})
+
+test('gives each copy of a modal its own id', () => {
+  const first = agent<{ id: string }>('insert_component', { name: 'modal', screen: 'about' })
+  const second = agent<{ id: string }>('insert_component', { name: 'modal', screen: 'about' })
+  assert.deepEqual([first.id, second.id], ['example-modal', 'example-modal-2'])
+  const html = read('features/about/about.html')
+  assert.match(html, /id="example-modal-2"/)
+  const twice = agent<{ warnings: string[] }>('update_file', {
+    file: 'features/about/about.html',
+    content: html.replace('id="example-modal-2"', 'id="example-modal"'),
+  })
+  assert.ok(twice.warnings.some((w) => /used twice/.test(w)))
+})
+
+test('adds a version to the list when one is restored', () => {
+  const before = getState().rounds.length
+  agent('restore_version', { number: 1 })
+  const rounds = getState().rounds
+  assert.equal(rounds.length, before + 1)
+  assert.equal(rounds.at(-1)!.restored, 1)
+  assert.ok(rounds.at(-1)!.files.length > 0)
+  agent('restore_version', { number: rounds.at(-1)!.base })
+})
+
+test('records steps and returns their problems', () => {
+  const made = agent<{ interaction: Interaction; warnings: string[] }>('add_interaction', {
+    from: 'users',
+    element: 'about',
+    type: 'navigate',
+    to: 'about',
+    trigger: 'hover',
+    notes: 'Shows a hint',
+    order: 9,
+  })
+  assert.deepEqual(made.warnings, [])
+  const changed = agent<{ warnings: string[] }>('update_interaction', { id: made.interaction.id, element: 'nothing' })
+  assert.equal(changed.warnings.length, 1)
+  assert.equal(agent<SiteMap>('get_map').interactions.at(-1)!.notes, 'Shows a hint')
+  agent('delete_interaction', { id: made.interaction.id })
+})
+
+test('takes comments on steps and components, with how to see them again', () => {
+  const onStep = comment({ step: 'i2', comment: 'Say more' })
+  assert.equal(onStep.screen, 'users')
+  const frozen = { trail: [{ id: 'el-1' }], hover: { id: 'el-2' } }
+  const held = comment({ screen: 'users', comment: 'Menu', state: 'hover focus', frozen })
+  assert.deepEqual(held.frozen, frozen)
+  const onComponent = comment({
+    component: 'button',
+    variant: 'danger',
+    state: 'hover',
+    key: 'button',
+    comment: 'Darker',
+  })
+  assert.equal(onComponent.id, 'c1')
+  assert.ok(agent<Comment[]>('list_comments').some((c) => c.id === 'c1'))
+  const prompt = agent<string>('get_prompt', {})
+  assert.match(prompt, /About: step i2: click/)
+  assert.match(prompt, /Component: components\/button\//)
+  assert.match(prompt, /data-map-key/)
+  assert.doesNotMatch(prompt, /Do not add JavaScript|never JavaScript/)
+  agent('update_component', { name: 'button', css: '.button { color: blue; }\n', summary: 'Blue' })
+  assert.ok(agent<Comment[]>('list_comments').find((c) => c.id === 'c1')!.handled)
+  assert.throws(() => agent('update_comment_status', { id: 'c1', status: 'resolved' }), /Unknown action/i)
+  runAction('update_comment_status', { id: 'c1', status: 'resolved' }, 'app')
+})
+
+test('reports everything wrong with a project', () => {
+  agent('update_file', {
+    file: 'features/about/about.html',
+    content: page('<p>About</p><img src="/x.png"><a href="gone.html" data-map-key="g">Gone</a>'),
+  })
+  const found = agent<Record<string, { code: string; message: string }[]>>('check_screens')
+  const codes = found.about.map((p) => p.code)
+  for (const code of ['absolutePath', 'missingFile', 'noStep']) assert.ok(codes.includes(code), code)
+  assert.ok(found.about.every((p) => p.message))
+})
+
+test('records each message with the calls made for it and the files they changed', () => {
+  const say = <T = unknown>(prompt: string, action: string, args: object = {}) => agent<T>(action, { prompt, ...args })
+  const last = () => getState().prompts.at(-1)!
+  const count = getState().prompts.length
+  say('改標題', 'read_file', { file: 'features/about/about.html' })
+  assert.deepEqual([last().prompt, last().files, last().calls.length], ['改標題', [], 1])
+  const rounds = getState().rounds.length
+  const about = read('features/about/about.html')
+  say('改標題', 'update_file', { file: 'features/about/about.html', content: about.replace('About<', 'About us<') })
+  say('改標題', 'update_file', { file: 'features/about/about.css', content: 'p { margin: 0; }\n' })
+  assert.equal(getState().prompts.length, count + 1)
+  assert.deepEqual(
+    last().calls.map((c) => c.tool),
+    ['read_file', 'update_file', 'update_file'],
+  )
+  assert.ok(last().files.includes('features/about/about.css'), last().files.join())
+  // One message, one version in the history.
+  assert.equal(getState().rounds.length, rounds + 1)
+  assert.equal(getState().rounds.at(-1)!.requests[0].text, '改標題')
+  say('再改一次', 'update_brief', { brief: 'A shop back office.' })
+  assert.equal(getState().prompts.length, count + 2)
+  const context = say<{ brief: string; prompts: { prompt: string }[] }>('接手', 'get_context')
+  assert.equal(context.brief, 'A shop back office.')
+  assert.equal(context.prompts.at(-2)!.prompt, '改標題')
+  assert.throws(() => say('看', 'read_file', { file: 'features/home/home.html' }), /no file/)
+})
+
+test('keeps a comment from agents until it is submitted, and tells of it once', () => {
+  const call = (name: string, args: object = {}) =>
+    (
+      handleMcp({
+        id: 9,
+        method: 'tools/call',
+        params: { name, arguments: { prompt: 'x', project: 'shop', ...args } },
+      }) as {
+        result: { content: { text: string }[] }
+      }
+    ).result.content.map((c) => c.text)
+  call('get_prompt')
+  const { id } = runAction('add_comment', { screen: 'about', comment: '字大一點' }, 'app') as { id: string }
+  assert.equal(call('list_files').length, 1)
+  assert.deepEqual(call('get_prompt'), ['No comments are waiting'])
+  assert.ok(!call('list_comments')[0].includes('字大一點'))
+  runAction('submit_comments', { ids: [id] }, 'app')
+  assert.match(call('list_files')[1], /submitted 1 comment/)
+  assert.equal(call('list_files').length, 1)
+  assert.match(call('get_prompt')[0], /字大一點/)
+})
+
+test('gives the message that made a project its own version', () => {
+  const made = { prompt: '做一個新系統', project: 'fresh' }
+  agent('create_project', { ...made, path: 'fresh' })
+  agent('create_screen', { ...made, name: 'login', template: 'form' })
+  runAction('open_project', { path: 'fresh' }, 'app')
+  // The copies of the design system are not listed as changes.
+  const { files } = getState().prompts.at(-1)!
+  assert.ok(
+    files.includes('features/login/login.html') && !files.some((f) => /^(components|styles)\//.test(f)),
+    files.join(),
+  )
+  assert.deepEqual(
+    getState().rounds.map((r) => r.requests[0]?.text),
+    [undefined, '做一個新系統'],
+  )
+  runAction('open_project', { path: 'shop' }, 'app')
+})
+
+test('fills the words of an inserted copy and says what it added', () => {
+  const added = agent<{ elements: { elementId: string; key: string }[] }>('insert_component', {
+    name: 'modal',
+    screen: 'about',
+    words: { title: '刪除 <這筆>' },
+  })
+  assert.match(read('features/about/about.html'), /刪除 &lt;這筆>/)
+  assert.ok(added.elements.some((e) => e.key === 'close' && e.elementId.startsWith('el-')))
+})
+
+test('changes the project an agent names, whatever the app shows', () => {
+  runAction('create_project', { path: 'other' }, 'app')
+  assert.equal(getState().name, 'other')
+  agent('update_brief', { brief: 'Only for the shop' })
+  assert.equal(getState().brief, '')
+  assert.equal(getState().name, 'other')
+  assert.equal(fs.readFileSync(path.join(data, 'shop/.map/brief.md'), 'utf8'), 'Only for the shop')
+
+  // Making a project does not move the app either, and every call has to name one.
+  agent('create_project', { path: 'third' })
+  assert.equal(getState().name, 'other')
+  assert.throws(() => runAction('list_files', { prompt: 'x' }, 'mcp'), /Name the project/)
+  assert.throws(() => agent('list_files', { project: 'nowhere' }), /There is no project/)
+  runAction('open_project', { path: 'shop' }, 'app')
+})

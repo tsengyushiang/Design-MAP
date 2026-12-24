@@ -49,7 +49,10 @@ export function YamlEditor({ act, action, file, label, value, hint, children }: 
         </button>
         {draft && <span className="muted">{t('editor.unsaved')}</span>}
       </div>
-      <p className="muted">{hint}</p>
+      <details className="muted">
+        <summary>{t('editor.how')}</summary>
+        {hint}
+      </details>
       {conflict && (
         <div className="conflict" role="alert">
           <p>{t('editor.conflict')}</p>

@@ -5,10 +5,10 @@ import { parse, parseFragment, type DefaultTreeAdapterTypes as Tree } from 'pars
 export type Element = Tree.Element
 
 const SKIP = new Set(['script', 'style', 'template'])
-const MAP_ATTRIBUTES = new Set(['data-map-id', 'data-map-rev', 'data-map-component'])
 
 export const newId = () => `el-${randomBytes(4).toString('hex')}`
 export const attr = (el: Element, name: string) => el.attrs.find((a) => a.name === name)?.value
+export const classes = (el: Element) => (attr(el, 'class') ?? '').split(/\s+/).filter(Boolean)
 export const childElements = (node: Tree.ParentNode): Element[] =>
   node.childNodes.filter((n): n is Element => 'tagName' in n && !SKIP.has(n.tagName))
 
@@ -17,14 +17,14 @@ export function descendants(el: Element): Element[] {
   return [el, ...childElements(el).flatMap(descendants)]
 }
 
-/** Every element of a document, style sheets and template contents included. */
+/** Every element of a document, style sheets, scripts and template contents included. */
 export function allElements(source: string): Element[] {
   const walk = (node: Tree.ParentNode): Element[] =>
     node.childNodes.flatMap((n) => {
       if (!('tagName' in n)) return []
       return [n, ...walk(n), ...('content' in n ? walk(n.content) : [])]
     })
-  return walk(parse(source))
+  return walk(parse(source, { sourceCodeLocationInfo: true }))
 }
 
 const SHOWN_ATTRIBUTES = ['alt', 'aria-label', 'placeholder', 'title']
@@ -95,6 +95,30 @@ export function inner(source: string, el: Element): string {
   return startTag && endTag ? source.slice(startTag.endOffset, endTag.startOffset) : ''
 }
 
+/** Elements a person can act on. Each needs a data-map-key. */
+export function isInteractive(el: Element): boolean {
+  const tag = el.tagName
+  if (tag === 'button' || tag === 'select' || tag === 'textarea' || tag === 'summary') return true
+  if (tag === 'input') return attr(el, 'type') !== 'hidden'
+  if (tag === 'a') return attr(el, 'href') !== undefined
+  return ['onclick', 'data-open', 'data-action', 'data-tab'].some((name) => attr(el, name) !== undefined)
+}
+
+/** The data value of the repeated item an element is part of. */
+export function itemOf(el: Element): string {
+  for (let node: Tree.Node | null = el; node && 'attrs' in node; node = node.parentNode) {
+    const item = attr(node, 'data-map-item')
+    if (item !== undefined) return item
+  }
+  return ''
+}
+
+/** What names an element across rewrites: its key, inside its item. Empty without a key. */
+export function keyOf(el: Element): string {
+  const key = attr(el, 'data-map-key')
+  return key ? `${itemOf(el)}\0${key}` : ''
+}
+
 /** Gives every element an ID that is unique in `seen`. */
 export function addIds(source: string, seen: Set<string>): string {
   const edits: Edit[] = []
@@ -109,20 +133,42 @@ export function addIds(source: string, seen: Set<string>): string {
   return applyEdits(source, edits)
 }
 
-export const stripMapAttributes = (source: string) =>
-  source.replace(/\s+data-map-(?:id|rev|component|prop)(?:="[^"]*")?/g, '')
+/**
+ * Gives elements of a rewritten page the IDs they had: found by key, or else by looking
+ * exactly like one element that no longer has its ID anywhere.
+ */
+export function carryIds(before: string, after: string): string {
+  const old = bodyElements(before)
+  const next = bodyElements(after)
+  const taken = new Set(next.flatMap((el) => attr(el, 'data-map-id') ?? []))
+  const byKey = new Map<string, string>()
+  const byLook = new Map<string, string[]>()
+  for (const el of old) {
+    const id = attr(el, 'data-map-id')
+    if (!id || taken.has(id)) continue
+    const key = keyOf(el)
+    if (key) byKey.set(key, id)
+    const look = signature(el)
+    byLook.set(look, [...(byLook.get(look) ?? []), id])
+  }
+  const edits: Edit[] = []
+  for (const el of next) {
+    if (attr(el, 'data-map-id')) continue
+    const id = byKey.get(keyOf(el)) ?? byLook.get(signature(el))?.[0]
+    if (!id || taken.has(id)) continue
+    taken.add(id)
+    edits.push(setAttribute(after, el, 'data-map-id', id))
+  }
+  return applyEdits(after, edits)
+}
+
+export const stripMapAttributes = (source: string) => source.replace(/\s+data-map-[\w-]+(?:="[^"]*")?/g, '')
 
 /** What an element itself looks like, ignoring MAP attributes and its children. */
 export function signature(el: Element): string {
   const attrs = el.attrs
-    .filter((a) => !MAP_ATTRIBUTES.has(a.name))
+    .filter((a) => !a.name.startsWith('data-map-'))
     .map((a) => `${a.name}=${a.value}`)
     .sort()
   return JSON.stringify([el.tagName, attrs, textOf(el, false)])
-}
-
-/** The structure of a component or a copy of it. Content of props is left out. */
-export function skeleton(el: Element): string {
-  if (attr(el, 'data-map-prop') !== undefined) return signature({ ...el, childNodes: [] })
-  return `${signature(el)}(${childElements(el).map(skeleton).join(',')})`
 }

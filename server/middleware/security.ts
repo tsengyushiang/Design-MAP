@@ -15,3 +15,13 @@ export const requireTrusted: RequestHandler = (req, res, next) => {
   if (sameOrigin && req.is('application/json')) next()
   else res.status(403).json({ error: errorMessage('forbidden'), code: 'forbidden' })
 }
+
+/**
+ * The preview runs the scripts of the project, sandboxed without an origin. They must not reach
+ * the app: requests from there say so in Origin, or load the API as a page or a part of one.
+ */
+export const refusePreview: RequestHandler = (req, res, next) => {
+  const loaded = ['iframe', 'script', 'image', 'style'].includes(String(req.headers['sec-fetch-dest']))
+  if (req.headers.origin !== 'null' && !loaded) next()
+  else res.status(403).json({ error: errorMessage('forbidden'), code: 'forbidden' })
+}

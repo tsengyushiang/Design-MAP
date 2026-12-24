@@ -10,10 +10,12 @@ interface Props {
   act: Act
   comment: Comment
   selected: boolean
+  /** Its element is not on screen. */
+  missing?: boolean
   onShow: (comment: Comment) => void
 }
 
-export function CommentCard({ act, comment, selected, onShow }: Props) {
+export function CommentCard({ act, comment, selected, missing, onShow }: Props) {
   const { t } = useTranslation()
   const { id, status, state, handled } = comment
   const resolved = status === 'resolved'
@@ -44,7 +46,14 @@ export function CommentCard({ act, comment, selected, onShow }: Props) {
         ) : (
           <span className={`chip ${status}`}>{t(`status.${status}` as 'status.open')}</span>
         )}
-        {state !== 'default' && <span className="chip">{t(`state.${state}` as 'state.hover')}</span>}
+        {state !== 'default' &&
+          state.split(' ').map((s) => (
+            <span key={s} className="chip">
+              {t(`state.${s}` as 'state.hover', s)}
+            </span>
+          ))}
+        {comment.step && <span className="chip">{t('guide.onStep')}</span>}
+        {comment.variant && <span className="chip">{comment.variant}</span>}
       </div>
       <p>{comment.comment}</p>
       <p className="muted">
@@ -54,6 +63,8 @@ export function CommentCard({ act, comment, selected, onShow }: Props) {
             ? t('screens.on', { text: shorten(comment.elementText) })
             : t('screens.onElement')}
       </p>
+      {missing && <p className="muted">{t('screens.notOnScreen')}</p>}
+      {comment.selector && <p className="muted">{t('screens.inaccurate')}</p>}
       <div className="row">
         <button className="ghost" onClick={() => onShow(comment)}>
           {t('screens.show')}
