@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { config } from '../config.ts'
 import * as comments from '../services/comments.ts'
-import * as history from '../services/history.ts'
+import type { NewComponentComment } from '../services/comments.ts'
+import { isOwn } from '../services/library.ts'
 import { current, isOpen } from '../services/workspace.ts'
 import { define, optional, text } from './define.ts'
 
@@ -11,20 +12,24 @@ const ids = z.array(z.string()).optional()
 const refs = z
   .array(z.object({ id: text, screen: text, label: text, item: optional, key: optional, selector: optional }))
   .optional()
-const number = z.coerce.number().int().positive()
 const locator = z.object({ id: text, item: optional, key: optional, selector: optional, text: optional })
 const frozen = z.object({ trail: z.array(locator), hover: locator.optional(), focus: locator.optional() }).optional()
 
 /** Where a request is kept: with the design system when it is about a component. */
 const store = (id: string) => (comments.isComponentComment(id) ? config.systemDir : current())
+/** A comment on a component goes where the component is from. */
+const onComponent = <T extends NewComponentComment & { scope?: string }>(input: T) =>
+  input.scope !== 'system' && isOwn(input.component)
+    ? comments.addComponentComment(current(), input, 'p')
+    : comments.addComponentComment(config.systemDir, input)
 
 export const reviewActions = {
   list_comments: define(
-    'Change requests on the open project and on components that were taken already. To take the waiting ones and do them, use get_prompt',
+    'Comments already taken, on the open project and on components. To take the waiting ones and do them, use get_prompt',
     {},
     (_, source) =>
       [...(isOpen() ? comments.listComments(current()) : []), ...comments.listComments(config.systemDir)].filter(
-        // Agents receive a request only by taking it, which is what makes it count as done.
+        // Agents receive a comment only by taking it, so that the app can show that it was.
         (c) => source !== 'mcp' || c.status === 'resolved',
       ),
     agent,
@@ -47,23 +52,17 @@ export const reviewActions = {
       viewport: optional,
       reference: optional,
       refs,
+      scope: optional.describe('"system" for a component seen in the design system'),
     },
-    (a) =>
-      a.component
-        ? comments.addComponentComment(config.systemDir, { ...a, component: a.component })
-        : comments.addComment(current(), a),
-    agent,
+    (a) => (a.component ? onComponent({ ...a, component: a.component }) : comments.addComment(current(), a)),
   ),
-  update_comment: define('Edit a request', { id: text, comment: text }, (a) =>
-    comments.updateComment(store(a.id), a.id, { comment: a.comment }),
-  ),
-  // Not for agents: only the person who wrote a request says that it is done.
+  // Not for agents: what was taken and what was carried out is seen, not claimed.
   update_comment_status: define('Set a request to open or resolved', { id: text, status: text }, (a) =>
     comments.updateComment(store(a.id), a.id, { status: a.status }),
   ),
   delete_comment: define('Delete a request', { id: text }, (a) => comments.deleteComment(store(a.id), a.id)),
   get_prompt: define(
-    'Take the comments the user has written: the text of all of them, which then count as done. So do every one of them',
+    'Take the waiting comments of the user: the text of all of them, which then show as taken. Do every one; a comment shows as implemented once a changed element carries its id in data-map-rev',
     { ids },
     (a, source) => {
       const root = isOpen() ? current() : null
@@ -72,22 +71,6 @@ export const reviewActions = {
         return 'No comments are waiting'
       }
       return comments.getPrompt(root, config.systemDir, a.ids, source !== 'mcp')
-    },
-    agent,
-  ),
-
-  list_versions: define('List versions', {}, () => history.listVersions(current()), agent),
-  get_version: define(
-    'What changed in a version, compared with base or with the one before',
-    { number, base: z.coerce.number().int().nonnegative().optional() },
-    (a) => history.compare(current(), a.number, a.base),
-    agent,
-  ),
-  restore_version: define(
-    'Restore a version as a new one',
-    { number },
-    (a) => {
-      history.restore(current(), a.number)
     },
     agent,
   ),

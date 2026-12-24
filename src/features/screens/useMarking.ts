@@ -14,6 +14,8 @@ interface Held {
 }
 
 interface Options {
+  /** Nothing can be annotated here: the preview is only used. */
+  off?: boolean
   /** One comment in the making is kept under this name. */
   draftKey: string
   /** What the preview shows: a screen, or a variant of a component. */
@@ -27,7 +29,7 @@ interface Options {
  * Annotating a preview: choosing elements, pointing at more of them while writing, and freezing.
  * Screens and components work the same way.
  */
-export function useMarking({ draftKey, place, revision, onPick }: Options) {
+export function useMarking({ draftKey, place, revision, onPick, off }: Options) {
   const { t } = useTranslation()
   const [width, setWidth] = useState(WIDTHS.desktop.width)
   const [mode, setMode] = useState<Mode>('preview')
@@ -69,6 +71,7 @@ export function useMarking({ draftKey, place, revision, onPick }: Options) {
 
   /** Turns annotating on or off. What is open in the preview stays open. */
   const onKey = (key: string) => {
+    if (off) return
     if (key === 'f' || key === 'F' || key === 'F2') onFreeze(true)
     if (key === 'c' || key === 'C') {
       if (held) release()

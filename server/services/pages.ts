@@ -11,22 +11,27 @@ const STYLES = ['styles/tokens.css', 'styles/base.css']
 
 const resolve = (folder: string, reference: string) => path.posix.join(folder, reference.split(/[?#]/)[0])
 
+/** The components a page uses: as a marked copy, or by writing a class that is theirs. */
+export function componentsOn(source: string, project: string): string[] {
+  const elements = bodyElements(source)
+  const written = new Set(elements.flatMap(classes))
+  const copies = new Set(elements.flatMap((el) => attr(el, 'data-map-component') ?? []))
+  return componentNames(project).filter(
+    (c) => copies.has(c) || ownedClasses(readPart(project, c, 'css')).some((x) => written.has(x)),
+  )
+}
+
 /**
  * Adds the links a page is missing: the tokens, the base styles, the CSS and JS of the
  * components it uses, and its own. Drops links to shared files that are gone.
  */
 export function ensureReferences(source: string, project: string, folder: string, name: string): string {
-  const elements = bodyElements(source)
-  const used = new Set(elements.flatMap(classes))
-  const copies = new Set(elements.flatMap((el) => attr(el, 'data-map-component') ?? []))
-  const wanted = componentNames(project).filter(
-    (c) => copies.has(c) || ownedClasses(readPart(project, c, 'css')).some((x) => used.has(x)),
-  )
+  const wanted = componentsOn(source, project)
   const has = (file: string) => fs.existsSync(path.join(project, file))
   const ownCss = `${folder}/${name}.css`
   const ownJs = `${folder}/${name}.js`
-  const css = [...STYLES, ...wanted.map((c) => componentFile(c, 'css'))].filter((f) => f !== ownCss && has(f))
-  const js = wanted.map((c) => componentFile(c, 'js')).filter((f) => f !== ownJs && has(f))
+  const css = [...STYLES, ...wanted.map((c) => componentFile(project, c, 'css'))].filter((f) => f !== ownCss && has(f))
+  const js = wanted.map((c) => componentFile(project, c, 'js')).filter((f) => f !== ownJs && has(f))
 
   const all = allElements(source).filter((el) => el.sourceCodeLocation)
   const links = all.filter((el) => el.tagName === 'link' && /\bstylesheet\b/i.test(attr(el, 'rel') ?? ''))
@@ -36,11 +41,14 @@ export function ensureReferences(source: string, project: string, folder: string
 
   const gone = [...links, ...scripts].filter((el) => {
     const target = resolve(folder, attr(el, 'href') ?? attr(el, 'src') ?? '')
-    return /^(styles|components)\//.test(target) && !has(target)
+    return /^(styles|components|project-components)\//.test(target) && !has(target)
   })
   const edits = gone.map((el) => {
     const { startOffset, endOffset } = el.sourceCodeLocation!
-    return { start: startOffset, end: endOffset + (source[endOffset] === '\n' ? 1 : 0), text: '' }
+    // The whole line goes, its indentation too, or it would pile up on the next tag.
+    const line = source.lastIndexOf('\n', startOffset) + 1
+    const start = source.slice(line, startOffset).trim() ? startOffset : line
+    return { start, end: endOffset + (source[endOffset] === '\n' ? 1 : 0), text: '' }
   })
 
   const head = all.find((el) => el.tagName === 'head')

@@ -105,8 +105,13 @@ export interface Comment {
   /** `default`, or the held states, separated by spaces. */
   state: string
   frozen?: Frozen
-  /** Version of the project the comment was made on, or of the component. */
-  version: number
+  /** Version of the component the comment was made on. */
+  version?: number
+  /**
+   * How things were when it was asked: for a screen, the elements carrying its ID; for a
+   * component, the values of the tokens it uses.
+   */
+  baseline?: string
   viewport: string
   comment: string
   /** `open` until an agent takes it, then `resolved`. */
@@ -119,37 +124,6 @@ export interface Comment {
   reference?: string
 }
 
-export interface Version {
-  number: number
-  time: string
-  source: string
-  requests: string[]
-  message?: string
-  hash: string
-  /** Files that differ from the version before. */
-  files: string[]
-}
-
-export interface ElementRef {
-  id: string
-  screen: string
-  text: string
-}
-
-export interface VersionChange {
-  number: number
-  /** The version it is compared with. 0 when there is none. */
-  base: number
-  changed: ElementRef[]
-  removed: ElementRef[]
-  files: string[]
-  revs: string[]
-  /** Screens that exist in this version. */
-  screens: string[]
-  /** Screens of the version before. */
-  previousScreens: string[]
-}
-
 export interface ComponentInfo {
   name: string
   version: number
@@ -159,6 +133,8 @@ export interface ComponentInfo {
   variants: { id: string; title: string }[]
   /** The states that change how it looks. */
   states: string[]
+  /** In a project: whether it made the component itself or was given it. */
+  from?: 'project' | 'system'
   /** Copies in the open project. */
   copies: { screen: string; id: string; text: string }[]
 }
@@ -175,30 +151,16 @@ export interface SystemItem {
   change: 'added' | 'changed' | 'removed'
 }
 
-export interface SystemVersion {
-  number: number
-  time: string
-  source: string
-  /** What the person who saved it called it. */
-  message?: string
-  /** What differs from the version before. */
-  items: SystemItem[]
-}
-
-export interface PendingChanges {
-  items: SystemItem[]
-  /** What agents said they changed. */
-  summaries: string[]
-}
-
 export interface State {
   /** Screen name to the elements on it that start hidden. */
   hidden: Record<string, string[]>
   /** Screens of the open project that do not follow the design system. */
   violations: Record<string, Problem[]>
-  systemVersions: SystemVersion[]
-  /** Changes to the design system that are not a version yet. */
-  systemPending: PendingChanges | null
+  /** Differ whenever a file of the project, or of the design system, does. */
+  revision: string
+  systemRevision: string
+  /** When a call for the open project last failed, or an empty string. */
+  failedAt: string
   dataDir: string | null
   projects: string[]
   path: string | null
@@ -210,8 +172,10 @@ export interface State {
   terminologyYaml: string
   comments: Comment[]
   componentComments: Comment[]
+  /** The components the open project made itself, and the comments on them. */
+  projectComponents: ComponentInfo[]
+  projectComponentComments: Comment[]
   components: ComponentInfo[]
-  versions: Version[]
   /** The brief of the open project, and what was typed to agents about it. */
   brief: string
   prompts: PromptRecord[]
@@ -241,23 +205,32 @@ export interface ToolCall {
   files?: string[]
 }
 
-export interface DiffLine {
-  type: 'same' | 'added' | 'removed' | 'gap'
-  text: string
-}
-
-export interface FileDiff {
-  file: string
-  lines: DiffLine[]
-}
-
 /** A tool call as the charts count it. */
 export interface ActivityCall {
   time: string
   /** The record of the message it was made for. */
   message: string
+  /** The message itself, and what it answered. */
+  prompt: string
+  replyingTo?: string
   tool: string
   files: string[]
+}
+
+/** A call of an agent that was refused or broke. It is not one of the calls the charts count. */
+export interface Failure {
+  time: string
+  tool: string
+  target?: string
+  error: string
+  /** The message it was made for, as far as the call said. */
+  prompt: string
+  replyingTo?: string
+}
+
+/** A failure with the record of the message it belongs to. */
+export interface ActivityFailure extends Failure {
+  message: string
 }
 
 export interface CommentRef {

@@ -1,20 +1,28 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import type { FileDiff, SystemItem, SystemVersion } from '../../shared/types.ts'
-import { diffLines } from '../lib/diff.ts'
+import type { SystemItem } from '../../shared/types.ts'
 import { listFiles, writeAtomic } from '../lib/files.ts'
-import { componentNames, INDEX_FILE, readPart, stampVersions } from './components.ts'
-import { commit, listVersions, restore, versionRoot } from './history.ts'
-import { migrateProject, migrateSystem } from './migrate.ts'
-import { ensureReferences } from './pages.ts'
-import { syncScreens, writeIndex } from './screens.ts'
+import {
+  componentDir,
+  componentFile,
+  componentNames,
+  INDEX_FILE,
+  OWN_DIR,
+  readPart,
+  stampVersions,
+} from './components.ts'
+import { dropHistory } from './snapshot.ts'
+import { projectFiles } from './templates.ts'
+import { migrateProject } from './migrate.ts'
+import { componentsOn, ensureReferences } from './pages.ts'
+import { screenNames, screenPath, syncScreens, writeIndex } from './screens.ts'
 import { readTerminology, parseTerms, TERMINOLOGY_FILE } from './terminology.ts'
 import { readTokens } from './tokens.ts'
 
 /**
- * The design system: tokens, terminology, base styles, components and fonts. It is one folder
- * with its own history. Every project holds a copy of it, so that previews and downloads need
- * nothing else.
+ * The design system: tokens, terminology, base styles, components and fonts. It is one folder. A project is given a copy when it is created and keeps it until it is
+ * synced: what it is built and checked against is that copy. Components a project adds to it are
+ * its own.
  */
 export const BASE_FILE = 'styles/base.css'
 /** The single style sheet of earlier releases. Still recognised in old versions. */
@@ -33,54 +41,94 @@ const systemFiles = (system: string) => listFiles(system).filter(isSystemFile)
 
 const read = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file) : null)
 
+/** A project has been given its copy once it has the list of component versions. */
+const hasCopy = (project: string) => fs.existsSync(path.join(project, INDEX_FILE))
+/** The components the project made itself. */
+export const ownComponents = (project: string) =>
+  componentNames(project).filter((name) => componentDir(project, name).startsWith(`${OWN_DIR}/`))
+
+/** Makes a component of the project's copy one of its own. */
+function keep(project: string, name: string) {
+  fs.mkdirSync(path.join(project, OWN_DIR), { recursive: true })
+  fs.renameSync(path.join(project, 'components', name), path.join(project, OWN_DIR, name))
+}
+
+/** The components the screens of a project use. */
+export const used = (project: string) =>
+  new Set(
+    screenNames(project).flatMap((screen) =>
+      componentsOn(fs.readFileSync(path.join(project, screenPath(screen)), 'utf8'), project),
+    ),
+  )
+
+const componentOf = (file: string) => {
+  const match = file === INDEX_FILE ? null : COMPONENT.exec(file)
+  return match?.[1] ?? match?.[2]
+}
+
 /**
- * Makes a project's copies equal to the system, and brings the copies of components on its
- * screens up to date.
+ * Gives a project the system as it is now and brings the copies of components on its screens up
+ * to date. A component of the project's own stays, also when the system has one of the same
+ * name by now; those names are returned. One the system no longer has becomes the project's own
+ * while a screen uses it, so that no page breaks.
  */
-export function applySystem(system: string, project: string) {
+export function applySystem(system: string, project: string): string[] {
   // What the screens were made from, before it is overwritten.
   const previous = new Map(componentNames(project).map((name) => [name, readPart(project, name, 'html')]))
-  const files = systemFiles(system)
+  if (hasCopy(project)) {
+    const still = new Set(componentNames(system))
+    const own = new Set(ownComponents(project))
+    for (const name of used(project)) if (!still.has(name) && !own.has(name)) keep(project, name)
+  }
+  const own = new Set(ownComponents(project))
+  // The project numbers its components itself.
+  const files = systemFiles(system).filter((f) => f !== INDEX_FILE && !own.has(componentOf(f) ?? ''))
   for (const file of files) {
     const next = fs.readFileSync(path.join(system, file))
     if (!read(path.join(project, file))?.equals(next)) writeAtomic(path.join(project, file), next)
   }
-  // A component the system does not have cannot stay in a project.
-  for (const file of listFiles(project, 'components').filter((f) => !files.includes(f))) {
+  // What the system no longer has goes from the project too.
+  for (const file of listFiles(project, 'components')) {
+    if (file === INDEX_FILE || files.includes(file)) continue
     fs.rmSync(path.join(project, file))
+    const folder = path.join(project, path.dirname(file))
+    if (path.basename(folder) !== 'components' && !fs.readdirSync(folder).length) fs.rmdirSync(folder)
   }
-  syncScreens(project, system, previous)
+  normalizeSystem(project)
+  syncScreens(project, project, previous)
   writeIndex(project)
+  return componentNames(system).filter((name) => own.has(name))
 }
 
-/** Records the current state of a project, then brings it up to date as a second version. */
-export function updateProject(system: string, project: string) {
-  commit(project, listVersions(project).length ? 'external' : 'original')
-  if (migrateProject(project)) commit(project, 'migrate')
+/**
+ * Gives a copy to a project of an earlier release, which followed the system all along. Returns
+ * whether it did.
+ */
+export function adoptProject(system: string, project: string): boolean {
+  if (hasCopy(project)) return false
   applySystem(system, project)
-  commit(project, 'system')
+  // The rules a project was given still say that all projects share one design system.
+  const rules = path.join(project, 'README.md')
+  if (read(rules)?.toString('utf8').startsWith('# Rules for agents')) writeAtomic(rules, projectFiles['README.md'])
+  return true
+}
+
+/** Brings a project of an earlier release up to date. */
+export function updateProject(system: string, project: string) {
+  dropHistory(project)
+  migrateProject(project)
+  adoptProject(system, project)
 }
 
 /** Links what each demo page needs and numbers the components that changed. */
 export function normalizeSystem(system: string) {
   for (const name of componentNames(system)) {
-    const file = path.join(system, `components/${name}/${name}.html`)
+    const file = path.join(system, componentFile(system, name, 'html'))
     const source = fs.readFileSync(file, 'utf8')
-    const next = ensureReferences(source, system, `components/${name}`, name)
+    const next = ensureReferences(source, system, componentDir(system, name), name)
     if (next !== source) writeAtomic(file, next)
   }
   stampVersions(system)
-}
-
-export function commitSystem(system: string, source: string, message?: string) {
-  normalizeSystem(system)
-  commit(system, source, message)
-}
-
-/** Brings back the files of an earlier state of the system. */
-export function restoreSystem(system: string, number: number) {
-  restore(system, number)
-  migrateSystem(system)
 }
 
 /** What differs between two sets of named things. */
@@ -93,8 +141,10 @@ function differences(kind: SystemItem['kind'], before: Map<string, string>, afte
   })
 }
 
-/** The things of one saved state, by kind. */
-function contents(dir: string | null): Record<SystemItem['kind'], Map<string, string>> {
+type Contents = Record<SystemItem['kind'], Map<string, string>>
+
+/** The things of the system or of a project's copy, by kind. */
+export function contents(dir: string): Contents {
   const found = {
     token: new Map<string, string>(),
     term: new Map<string, string>(),
@@ -102,7 +152,6 @@ function contents(dir: string | null): Record<SystemItem['kind'], Map<string, st
     font: new Map<string, string>(),
     styles: new Map<string, string>(),
   }
-  if (!dir) return found
   for (const { name, value, description } of readTokens(dir)) {
     found.token.set(name.slice(2), JSON.stringify([value, description]))
   }
@@ -118,50 +167,7 @@ function contents(dir: string | null): Record<SystemItem['kind'], Map<string, st
   return found
 }
 
-/** What differs between two states of the system. */
-export function systemItems(before: string | null, after: string): SystemItem[] {
-  const old = contents(before)
-  const now = contents(after)
+/** What differs between two states of the system, each as `contents` read it. */
+export function systemItems(old: Contents, now: Contents): SystemItem[] {
   return (Object.keys(now) as SystemItem['kind'][]).flatMap((kind) => differences(kind, old[kind], now[kind]))
-}
-
-/** Saved versions never change, so what they contain is worked out once. */
-const itemsCache = new Map<string, SystemItem[]>()
-
-export function systemVersions(system: string): SystemVersion[] {
-  const versions = listVersions(system)
-  return versions.map(({ number, time, source, hash, message }, i) => {
-    const key = `${system}\0${number}\0${hash}`
-    let items = itemsCache.get(key)
-    if (!items) {
-      // The first version is the starting point, not a list of additions.
-      items = i ? systemItems(versionRoot(system, versions[i - 1].number), versionRoot(system, number)) : []
-      itemsCache.set(key, items)
-    }
-    return { number, time, source, ...(message && { message }), items }
-  })
-}
-
-/** The files of the system that people write, so their lines can be compared. */
-const isText = (file: string) =>
-  [...SINGLE.filter((f) => f !== 'styles/tokens.css')].includes(file) ||
-  (file !== INDEX_FILE && /^components\/.+\.(html|css|js)$/.test(file))
-
-/**
- * The changed lines of a version, file by file, compared with the version before. Version 0 is
- * what is not saved yet.
- */
-export function systemDiff(system: string, number: number): FileDiff[] {
-  const after = number ? versionRoot(system, number) : system
-  const earlier = listVersions(system)
-    .filter((v) => !number || v.number < number)
-    .at(-1)
-  if (!earlier) return []
-  const before = versionRoot(system, earlier.number)
-  const text = (dir: string, file: string) => read(path.join(dir, file))?.toString('utf8') ?? ''
-  const files = [...new Set([...listFiles(before), ...listFiles(after)])].filter(isText).sort()
-  return files.flatMap((file) => {
-    const lines = diffLines(text(before, file), text(after, file))
-    return lines.length ? [{ file, lines }] : []
-  })
 }

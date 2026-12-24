@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buckets, ranked } from '../src/features/stats/buckets.ts'
+import { buckets, byMessage, ranked, uncalled, failed } from '../src/features/stats/buckets.ts'
 
 const call = (day: number, hour: number, files: string[] = []) => ({
   time: new Date(2026, 11, day, hour).toISOString(),
   message: 'p1',
+  prompt: '做首頁',
   tool: 'update_file',
   files,
 })
@@ -31,4 +32,51 @@ test('names are ranked by how often they occur', () => {
     { name: 'a', count: 1 },
     { name: 'b', count: 1 },
   ])
+})
+
+test('ranks messages by the calls they made, with the files each changed', () => {
+  const later = { ...call(24, 15), message: 'p2', prompt: '好', replyingTo: '要改嗎？' }
+  const calls = [later, call(22, 9, ['a', 'b']), call(22, 10, ['a'])]
+  assert.deepEqual(
+    byMessage(calls).map((m) => [m.prompt, m.calls, m.files, m.replyingTo]),
+    [
+      ['做首頁', 2, 2, undefined],
+      ['好', 1, 0, '要改嗎？'],
+    ],
+  )
+})
+
+test('tells tools nobody uses from tools only other projects use', () => {
+  const others = { a: { up: 2, read: 1 }, b: { up: 5 } }
+  assert.deepEqual(uncalled(['up', 'read', 'gone'], ['read'], others), {
+    never: ['gone'],
+    elsewhere: [
+      {
+        name: 'up',
+        count: 7,
+        by: [
+          { project: 'b', count: 5 },
+          { project: 'a', count: 2 },
+        ],
+      },
+    ],
+  })
+})
+
+test('counts the same failure of one message once', () => {
+  const failure = (error: string, hour: number) => ({
+    time: new Date(2026, 11, 22, hour).toISOString(),
+    message: 'p1',
+    prompt: '看首頁',
+    tool: 'read_file',
+    target: 'x.html',
+    error,
+  })
+  assert.deepEqual(
+    failed([failure('gone', 9), failure('other', 10), failure('gone', 11)]).map((f) => [f.error, f.count]),
+    [
+      ['gone', 2],
+      ['other', 1],
+    ],
+  )
 })

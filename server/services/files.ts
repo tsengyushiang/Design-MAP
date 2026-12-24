@@ -12,7 +12,7 @@ import { deleteScreenComments } from './comments.ts'
 import { locate, parseMap, readMap, stepProblems, writeMap } from './map.ts'
 import { createProject, isProject, projectRoot } from './project.ts'
 import { deleteScreen, screenNames, syncScreens, writeIndex } from './screens.ts'
-import { applySystem, BASE_FILE, isSystemFile } from './system.ts'
+import { applySystem, BASE_FILE, isSystemFile, normalizeSystem } from './system.ts'
 import { addFont } from './tokens.ts'
 import { changeSystem, current, openProject } from './workspace.ts'
 
@@ -20,6 +20,8 @@ import { changeSystem, current, openProject } from './workspace.ts'
 const TEXT_FILE = /\.(html|css|js|json|md|svg|yaml)$/i
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|ico|avif)$/i
 const FONT = /\.(woff2?|ttf|otf)$/i
+
+const NOT_HERE = 'This changed the design system, not this project: run sync_design_system if the user wants it here'
 
 /** The path as it really is, however it was spelled. */
 function place(root: string, file: string) {
@@ -36,22 +38,22 @@ function holding(root: string) {
   return all.filter((r) => broken(root, [r]).every((p) => !lost.has(JSON.stringify(p))))
 }
 
-export function updateFile(source: string, file: string, content: string, summary?: string) {
+export function updateFile(file: string, content: string) {
   const root = current()
   const { target, relative } = place(root, file)
   // Base styles are part of the design system, which has no tool of their own.
   if (relative === BASE_FILE) {
-    changeSystem(source, summary, (system) => writeAtomic(path.join(system, BASE_FILE), content))
-    return { warnings: [] }
+    changeSystem((system) => writeAtomic(path.join(system, BASE_FILE), content))
+    return { warnings: [NOT_HERE] }
   }
   if (isSystemFile(relative)) throw new AppError('systemFile', { file })
   if (!TEXT_FILE.test(relative)) throw new AppError('textFileOnly')
   const isPage = /\.html$/i.test(relative)
-  if (isPage) assertFollowsSystem(config.systemDir, content)
+  if (isPage) assertFollowsSystem(root, content)
   const before = readIfThere(target)
   const refs = holding(root)
   writeAtomic(target, isPage && before ? carryIds(before, content) : content)
-  syncScreens(root, config.systemDir)
+  syncScreens(root, root)
   writeIndex(root)
   const problems: Problem[] = [
     ...removedKeys(relative, before, content),
@@ -79,17 +81,17 @@ export function deleteFile(file: string) {
     if (folder !== root && !fs.readdirSync(folder).length) fs.rmdirSync(folder)
   }
   writeIndex(root)
-  const problems = Object.values(checkProject(config.systemDir, root)).flat()
+  const problems = Object.values(checkProject(root, root)).flat()
   return { warnings: messages(problems.filter((p) => p.code === 'missingFile' || p.code === 'brokenReference')) }
 }
 
-export function uploadAsset(source: string, file: string, data: string, family?: string, summary?: string) {
+export function uploadAsset(file: string, data: string, family?: string) {
   const root = current()
   const { target, relative } = place(root, file)
   if (FONT.test(relative)) {
     if (!family) throw new AppError('fontFamilyNeeded')
-    changeSystem(source, summary, (system) => addFont(system, family, path.basename(relative), data))
-    return { family }
+    changeSystem((system) => addFont(system, family, path.basename(relative), data))
+    return { family, warnings: [NOT_HERE] }
   }
   if (isSystemFile(relative)) throw new AppError('systemFile', { file })
   if (!IMAGE.test(relative)) throw new AppError('assetFileOnly')
@@ -101,7 +103,6 @@ export interface Import {
   project?: string
   files: { file: string; content: string }[]
   map?: unknown
-  summary?: string
 }
 
 /**
@@ -109,18 +110,20 @@ export interface Import {
  * project or a design system file refuses the whole import. Problems with the map and with keys
  * do not: they come back as warnings.
  */
-export function importProject(source: string, { project, files, map, summary }: Import) {
+export function importProject({ project, files, map }: Import) {
   const target = project ? projectRoot(config.dataDir, project) : current()
   const existing = isProject(target)
-  const known = new Set(componentNames(config.systemDir))
+  // A project that is not there yet will be given the design system as it is.
+  const rules = existing ? target : config.systemDir
+  const known = new Set(componentNames(rules))
   // Paths are checked against the folder before it exists, too.
   const entries = files.map(({ file, content }) => {
     const { relative } = place(target, file)
-    const component = /^components\/([a-z0-9-]+)\/\1\.(html|css|js)$/.exec(relative)
+    const component = /^(?:project-)?components\/([a-z0-9-]+)\/\1\.(html|css|js)$/.exec(relative)
     const added = component && !known.has(component[1]) ? { name: component[1], part: component[2] } : null
     if (!added && isSystemFile(relative)) throw new AppError('systemFile', { file })
     if (!TEXT_FILE.test(relative)) throw new AppError('textFileOnly')
-    if (!added && /\.html$/i.test(relative)) assertFollowsSystem(config.systemDir, content)
+    if (!added && /\.html$/i.test(relative)) assertFollowsSystem(rules, content)
     return { relative, content, added }
   })
 
@@ -135,14 +138,11 @@ export function importProject(source: string, { project, files, map, summary }: 
     entries.filter((e) => e.added),
     (e) => e.added!.name,
   )
-  if (components.size) {
-    changeSystem(source, summary ?? `Add components: ${[...components.keys()].join(', ')}`, (system) => {
-      for (const [name, parts] of components) {
-        const content = (part: string) => parts.find((p) => p.added!.part === part)?.content
-        writeComponent(system, name, { html: content('html') ?? '<div></div>', css: content('css'), js: content('js') })
-      }
-    })
+  for (const [name, parts] of components) {
+    const content = (part: string) => parts.find((p) => p.added!.part === part)?.content
+    writeComponent(root, name, { html: content('html') ?? '<div></div>', css: content('css'), js: content('js') }, true)
   }
+  if (components.size) normalizeSystem(root)
 
   const own = entries.filter((e) => !e.added && e.relative !== 'map.json')
   for (const { relative, content } of own) {
@@ -155,7 +155,7 @@ export function importProject(source: string, { project, files, map, summary }: 
   if (!existing && imported && !own.some((e) => e.relative === 'features/home/home.html')) {
     fs.rmSync(path.join(root, 'features/home'), { recursive: true, force: true })
   }
-  syncScreens(root, config.systemDir)
+  syncScreens(root, root)
   writeIndex(root)
 
   const problems: Problem[] = []
@@ -169,6 +169,6 @@ export function importProject(source: string, { project, files, map, summary }: 
     writeMap(root, { start: read.start, interactions: read.interactions.map((step) => locate(root, step)) })
   }
   if (!readMap(root).interactions.length) problems.push({ code: 'noMap', params: {} })
-  problems.push(...Object.values(checkProject(config.systemDir, root)).flat())
+  problems.push(...Object.values(checkProject(root, root)).flat())
   return { project: path.basename(root), screens: screenNames(root), warnings: messages(problems) }
 }

@@ -138,6 +138,7 @@ export function ScreensPage({ state, act, revision }: PageProps) {
         <Activity
           state={state}
           act={act}
+          comments={state.comments}
           missing={missing}
           screen={active.id}
           selected={marking.selected?.at.id}

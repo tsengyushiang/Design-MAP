@@ -10,7 +10,7 @@ Goal: agents build pages under shared rules, and designers take part in review.
 
 | Phase | Scope |
 |---|---|
-| V1 | Open, preview, comment, agent edits, version compare, download |
+| V1 | Open, preview, comment, agent edits, download |
 | V2 | Usage guide, preview mode, frozen states |
 | V3 | Shared component sync, templates |
 | Later | localhost sites, team sharing |
@@ -49,24 +49,27 @@ is selected. Numbered markers show on the preview.
 | `elementId` | `data-map-id` of the element, or of its static parent; the body for the whole screen |
 | `item`, `key`, `selector` | Find an element made by JavaScript inside that parent |
 | `step` | The step of the guide it is about |
-| `component`, `variant` | For a comment on a component (kept with the design system, ids `c1`…) |
+| `component`, `variant` | For a comment on a component: of the design system (kept there, ids `c1`…) or the project's own (ids `p1`…) |
 | `frozen` | The clicks, hovered and focused elements that bring the state back |
 | `elementText` | Visible text, for reference |
 | `whole` | About the screen as a whole |
 | `refs` | Elements the text points at, written in it as `<label>` |
 | `state` | `default`, or the held states such as `hover focus` |
-| `version` | Version the comment was made on |
+| `version` | For a component comment, the component's version when it was made |
+| `baseline` | How things were when asked: the elements carrying the request ID, or the tokens a component uses |
 | `viewport` | Width and height |
 | `comment` | What should change |
 | `reference` | Optional `data-map-id` of an element to match |
-| `status` | `open` / `sent` / `resolved` (reopen returns to `open`) |
+| `status` | `open` (waiting) / `resolved` (taken; sending again returns to `open`). Implemented is seen from `data-map-rev` and the baseline, not stored |
 
 ### Hand off
 
 Agents read comments through MCP, or the user copies a prompt:
 
 ```
-Screen: features/users/users.html (version 3)
+Project: admin (pass it as "project" to every tool)
+
+Screen: features/users/users.html
 
 Request r12 (viewport 1440x900)
 Element: data-map-id="el-7f3a" ("新增"), state: default
@@ -75,62 +78,51 @@ Change: 點 [1 新增] 時在 [2 列表] 下面加一個表格
 [2 列表] is data-map-id="el-22b1" in features/users/users.html
 
 Rules:
+- Pass this whole message as "prompt" in every tool call.
 - Change only what is listed.
 - Interactions are real JavaScript in the feature or component. Pages must still work when double-clicked.
 - Keep data-map-id and data-map-key. Give new interactive elements a data-map-key, and repeated items a data-map-item.
 - Set data-map-rev="<request id>" on changed or new elements.
-- When an interaction is added, changed or removed, update the map.
+- When an interaction is added, changed or removed, update the map (add_interaction, update_interaction, delete_interaction).
 - A new screen: create_screen, link to it, and add its steps. A change to a component: update_component.
 - Use the words in terminology.yaml and the existing tokens and components. Ask before creating new ones.
-- Fix the warnings that writing returns before marking a request resolved.
+- Fix the warnings that writing returns.
 ```
 
 A request about the whole screen says `About: the whole screen` instead of an element.
 
-### Saves
-
-- One line, no branches. A version covers the whole project.
-- Underneath, the files are saved on each change, only if content differs, with number, time,
-  source and request IDs (`list_versions`).
-- Restoring adds a new version to the list, marked with the one it came from. Components are not restored: every version uses the current ones.
-- Any version can be viewed with "Compare", and downloaded.
-
 ### Storage
 No database. The server writes plain files into `.map/` in the project folder. The design system
-is a folder of its own, `.system`, with its own history.
+is a folder of its own, `.system`; each project holds a copy. No earlier states are kept.
 
 ```
 .map/
   comments.json     all comments
   brief.md          design brief of the project
   prompts.json      messages typed to agents, the calls made for them and the files changed
-  versions/
-    1/              full copy of the project files
-      meta.json     number, time, source, request IDs
-      files/
+  failures.json     failed calls of agents
 ```
 
 - Comments travel with the project through Git or a shared folder.
-- Version history stays on this computer: `.map/.gitignore` lists `versions/`.
 - Only the server writes to `.map/`. MCP file tools cannot read or write it.
-- `.map/` is left out of versions, downloads and file watching.
+- `.map/` is left out of downloads and file watching.
 - Files are written to a temporary file first, then renamed, so a crash does not leave half a file.
 
 ### Download
-- A download button saves a zip of the whole project, or of any past version.
-- Name: `<project>-v3.zip`.
-- No MAP script or history. `data-map-*` attributes are kept by default, with an option to remove them.
+- A download button saves a zip of the whole project, the only way to keep a copy of how it is.
+- Name: `<project>.zip`.
+- No MAP script or records. `data-map-*` attributes are kept by default, with an option to remove them.
 
 ### MCP tools
 
-Review: `list_comments`, `add_comment`, `update_comment_status`, `get_prompt`, `list_versions`,
-`get_version`, `restore_version`. The rest are listed in [design.md](design.md#agents-mcp). All are
+Review: `list_comments`, `get_prompt`. People
+write comments in the app; agents only take them. The rest are listed in [design.md](design.md#agents-mcp). All are
 served at `http://localhost/mcp`.
 
 ### Safety
 - The project's JavaScript runs in a sandboxed frame without an origin, with no network
   (`connect-src 'none'`) and no form posting. The API refuses requests from it.
-- MCP can read and write only inside the opened project folder. The design system is changed only
+- MCP can read and write only inside the folder of the project a call names. The design system is changed only
   through its own operations.
 - Run locally, the server accepts connections from this computer only. In Kubernetes it answers to
   its configured host names through the cluster ingress. There is no login.
@@ -177,8 +169,9 @@ the preview can also hold. See [design.md](design.md#freezing-a-state).
 
 ### Components
 See [design.md](design.md#components). MCP: `list_components`, `get_component`, `create_component`,
-`insert_component`, `update_component`. An update reaches every page of every project; a copy keeps
-its IDs (by key), the content of parts marked `data-map-prop`, and attributes and classes the page
+`insert_component`, `update_component`, `delete_component`. An update of a project's own component
+reaches its pages at once; one of the design system reaches a project when it is synced. A marked
+copy keeps its IDs (by key), the content of parts marked `data-map-prop`, and attributes and classes the page
 added.
 
 ### Templates
@@ -193,7 +186,9 @@ my-project/
   features/
     <name>/           <name>.html, <name>.css, <name>.js
   components/
-    <name>/           demo page <name>.html, <name>.css, <name>.js
+    <name>/           the copy of the design system's components: <name>.html (demo page), .css, .js
+  project-components/
+    <name>/           components the project made itself, laid out the same way
   styles/
     tokens.yaml       design tokens, as edited
     tokens.css        the same as CSS variables, generated
@@ -208,7 +203,7 @@ Everything works from `file://`: relative paths, plain scripts, no `fetch()` and
 
 ## Architecture
 React web app, Node.js backend and MCP server, all TypeScript, on Docker Desktop Kubernetes. See
-[docs/architecture.md](docs/architecture.md). Comments and version history are files (see Storage).
+[docs/architecture.md](docs/architecture.md). Comments and records are files (see Storage).
 
 The tokens, base styles, components, terminology and fonts in a project are copies of the design system;
 see [design.md](design.md#design-system).

@@ -10,6 +10,8 @@ import { CommentCard } from './CommentCard.tsx'
 import { PromptEntry } from './PromptEntry.tsx'
 
 interface Props extends Pick<PageProps, 'state' | 'act'> {
+  /** The comments of what the page is about: screens, or components. */
+  comments: Comment[]
   /** Numbers of markers whose element is not on the screen shown. */
   missing: string[]
   screen: string
@@ -22,7 +24,7 @@ interface Props extends Pick<PageProps, 'state' | 'act'> {
 const short = { dateStyle: 'short', timeStyle: 'short' } as const
 
 /** What an agent is doing now and what is still to do. The brief and the past open in a window. */
-export function Activity({ state, act, missing, screen, selected, onShow, children }: Props) {
+export function Activity({ state, act, comments, missing, screen, selected, onShow, children }: Props) {
   const { t, i18n } = useTranslation()
   const { call, seconds, busy } = useActivity(state.prompts)
   const callText = useCallText(state.map.interactions)
@@ -30,7 +32,7 @@ export function Activity({ state, act, missing, screen, selected, onShow, childr
   const close = () => setOpen('')
   // The last task stays after the agent stops, so that what it did is not missed.
   const last = state.prompts.at(-1)
-  const todo = state.comments.filter((c) => !c.implemented)
+  const todo = comments.filter((c) => !c.implemented)
 
   const card = (c: Comment, show: (comment: Comment) => void) => (
     <CommentCard
@@ -46,7 +48,7 @@ export function Activity({ state, act, missing, screen, selected, onShow, childr
   // One line of time, newest first: messages when they were sent, comments when they were done.
   const past = [
     ...state.prompts.map((record) => ({ time: record.time, record })),
-    ...state.comments
+    ...comments
       .filter((c) => c.implemented)
       .map((comment) => ({ time: comment.resolvedAt ?? comment.time ?? '', comment })),
   ].toSorted((a, b) => b.time.localeCompare(a.time))
@@ -66,14 +68,17 @@ export function Activity({ state, act, missing, screen, selected, onShow, childr
           {call ? callText(call) : t('live.empty')}
         </span>
         <span className="muted when">{ago()}</span>
-        <button
-          className="ghost"
-          title={t('context.brief')}
-          aria-label={t('context.brief')}
-          onClick={() => setOpen('brief')}
-        >
-          📋
-        </button>
+        {/* The brief belongs to a project. */}
+        {state.path && (
+          <button
+            className="ghost"
+            title={t('context.brief')}
+            aria-label={t('context.brief')}
+            onClick={() => setOpen('brief')}
+          >
+            📋
+          </button>
+        )}
         <button
           className="ghost"
           title={t('live.history')}

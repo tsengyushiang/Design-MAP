@@ -25,11 +25,13 @@ import type { ComponentInfo } from '../../shared/types.ts'
 import { demoPage, type DemoVariant } from './templates.ts'
 
 /**
- * A component is a folder, components/<name>/, with a demo page that opens on its own, and its
+ * A component is a folder, components/<name>/ or project-components/<name>/, with a demo page that opens on its own, and its
  * CSS and JS. The demo page declares the variants: <section data-variant="...">. In it, the
  * element with data-component="<name>", or else the first one, is what pages copy.
  */
 export const INDEX_FILE = 'components/components.json'
+/** Components a project made for itself. Those of the design system, and its copy, are in components/. */
+export const OWN_DIR = 'project-components'
 type Index = Record<string, { version: number; hash: string }>
 
 export function checkName(name: string): string {
@@ -37,16 +39,22 @@ export function checkName(name: string): string {
   return name
 }
 
-export const componentFile = (name: string, extension: 'html' | 'css' | 'js') =>
-  `components/${checkName(name)}/${name}.${extension}`
+/** The folder of a component, from the root of the project or of the design system. */
+export const componentDir = (root: string, name: string) =>
+  fs.existsSync(path.join(root, OWN_DIR, checkName(name), `${name}.html`)) ? `${OWN_DIR}/${name}` : `components/${name}`
+
+export const componentFile = (root: string, name: string, extension: 'html' | 'css' | 'js') =>
+  `${componentDir(root, name)}/${name}.${extension}`
 
 export const readIndex = (root: string) => readJson<Index>(path.join(root, INDEX_FILE), {})
 
 export const componentNames = (root: string): string[] =>
-  listFiles(root, 'components').flatMap((f) => /^components\/([^/]+)\/\1\.html$/.exec(f)?.[1] ?? [])
+  ['components', OWN_DIR].flatMap((dir) =>
+    listFiles(root, dir).flatMap((f) => /^[^/]+\/([^/]+)\/\1\.html$/.exec(f)?.[1] ?? []),
+  )
 
 export function readPart(root: string, name: string, extension: 'html' | 'css' | 'js'): string {
-  const file = resolveInside(root, componentFile(name, extension))
+  const file = resolveInside(root, componentFile(root, name, extension))
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
 }
 
@@ -313,19 +321,24 @@ function nextPage(name: string, parts: Parts, current: Parsed | null): string | 
   })
 }
 
-/** Writes a component to the design system. Parts that are not given stay as they are. */
-export function writeComponent(system: string, name: string, parts: Parts) {
+/**
+ * Writes a component to the design system, or with `own` to a project as one of its own. Parts
+ * that are not given stay as they are.
+ */
+export function writeComponent(system: string, name: string, parts: Parts, own = false) {
   const existing = readPart(system, name, 'html')
   const page = nextPage(name, parts, existing ? parsePage(existing, name) : null)
+  const dir = existing ? componentDir(system, name) : `${own ? OWN_DIR : 'components'}/${checkName(name)}`
+  const file = (extension: string) => `${dir}/${name}.${extension}`
   if (page !== null) {
     if (!parsePage(page, name).variants.length) throw new AppError('componentOneRoot')
-    writeAtomic(resolveInside(system, componentFile(name, 'html')), page)
+    writeAtomic(resolveInside(system, file('html')), page)
   } else if (!existing) {
     throw new AppError('componentNotFound', {}, 404)
   }
   for (const extension of ['css', 'js'] as const) {
     const content = parts[extension]
-    if (content !== undefined) writeAtomic(resolveInside(system, componentFile(name, extension)), content)
+    if (content !== undefined) writeAtomic(resolveInside(system, file(extension)), content)
   }
 }
 
@@ -404,18 +417,34 @@ export function insertCopy(
   return { page: applyEdits(page, [{ start: at, end: at, text: `${copy}\n` }]), id: attr(fragmentRoot(copy), 'id') }
 }
 
+/**
+ * Whether an element is a copy of a component: marked as one, or written by hand with its name or
+ * a class of its outermost element.
+ */
+function copyTest(name: string, parsed: Parsed, css: string) {
+  const root = parsed.variants.length ? fragmentRoot(templateOf(parsed)) : null
+  const own = new Set(ownedClasses(css))
+  const outer = root ? classes(root).filter((c) => own.has(c)) : []
+  return (el: Element) => {
+    const marked = attr(el, 'data-map-component')
+    if (marked) return marked === name
+    return attr(el, 'data-component') === name || classes(el).some((c) => outer.includes(c))
+  }
+}
+
 /** Every component of the system, with its copies in a project. */
 export function listComponents(system: string, project: string | null): ComponentInfo[] {
   const index = readIndex(system)
   const pages = project
     ? listFiles(project, 'features').flatMap((f) => {
         const screen = /^features\/([^/]+)\/\1\.html$/.exec(f)?.[1]
-        return screen ? [{ screen, copies: copiesIn(fs.readFileSync(path.join(project, f), 'utf8')) }] : []
+        return screen ? [{ screen, elements: bodyElements(fs.readFileSync(path.join(project, f), 'utf8')) }] : []
       })
     : []
   return componentNames(system).map((name) => {
     const parsed = parsePage(readPart(system, name, 'html'), name)
     const css = readPart(system, name, 'css')
+    const isCopy = copyTest(name, parsed, css)
     return {
       name,
       version: index[name]?.version ?? 1,
@@ -423,9 +452,9 @@ export function listComponents(system: string, project: string | null): Componen
       classes: ownedClasses(css),
       variants: parsed.variants.map(({ id, title }) => ({ id, title })),
       states: statesOf(css, parsed),
-      copies: pages.flatMap(({ screen, copies }) =>
-        copies
-          .filter((el) => attr(el, 'data-map-component') === name)
+      copies: pages.flatMap(({ screen, elements }) =>
+        elements
+          .filter(isCopy)
           .map((el) => ({ screen, id: attr(el, 'data-map-id') ?? '', text: textOf(el).slice(0, 60) })),
       ),
     }

@@ -1,9 +1,9 @@
 import type { ComponentType } from 'react'
 import type { PageProps } from '../../api/types.ts'
 import { ComponentsPage } from '../components/ComponentsPage.tsx'
+import { ProjectComponentsPage } from '../components/ProjectComponentsPage.tsx'
 import { ScreensPage } from '../screens/ScreensPage.tsx'
 import { StatsPage } from '../stats/StatsPage.tsx'
-import { SystemHistoryPage } from '../system/SystemHistoryPage.tsx'
 import { TerminologyPage } from '../terminology/TerminologyPage.tsx'
 import { TokensPage } from '../tokens/TokensPage.tsx'
 
@@ -24,14 +24,14 @@ const page = (Component: ComponentType<PageProps>, name: string, intro = name): 
 export const AREAS = {
   project: {
     screens: page(ScreensPage, 'screens'),
+    components: page(ProjectComponentsPage, 'components', 'projectComponents'),
     stats: page(StatsPage, 'stats'),
   },
-  /** The design system, shared by all projects. */
+  /** The design system, which projects take a copy of. */
   system: {
     tokens: page(TokensPage, 'tokens'),
     terminology: page(TerminologyPage, 'terminology'),
     components: page(ComponentsPage, 'components'),
-    history: page(SystemHistoryPage, 'history', 'systemHistory'),
   },
 } satisfies Record<string, Record<string, PageInfo>>
 

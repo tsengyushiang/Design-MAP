@@ -3,10 +3,11 @@ import { config } from '../config.ts'
 import { readMap } from '../services/map.ts'
 import { AppError } from '../lib/errors.ts'
 import { isProject, projectRoot } from '../services/project.ts'
-import { latestVersion, recordCall } from '../services/prompts.ts'
+import { recordCall, recordFailure } from '../services/prompts.ts'
+import { changedSince, snapshot } from '../services/snapshot.ts'
 import { current, inProject, isOpen, notify, sync } from '../services/workspace.ts'
 import { contextActions } from './context.ts'
-import type { Action } from './define.ts'
+import { define, type Action } from './define.ts'
 import { designActions } from './design.ts'
 import { systemActions } from './system.ts'
 import { projectActions } from './project.ts'
@@ -18,6 +19,11 @@ export const actions: Record<string, Action> = {
   ...systemActions,
   ...reviewActions,
   ...contextActions,
+  // For the charts, which show the tools nobody called too. A call that only lists the projects
+  // belongs to none, so it is never recorded and cannot be counted.
+  list_tool_names: define('The tools agents can call, of those that are recorded', {}, () =>
+    Object.keys(actions).filter((name) => actions[name].mcp && name !== 'list_projects'),
+  ),
 }
 
 /** Tools that change nothing. */
@@ -46,7 +52,7 @@ function runForAgent(name: string, args: unknown, parsed: object, run: () => unk
   if (dir && !exists && !BEFORE_IT_EXISTS.test(name)) throw new AppError('noProject', { name: value as string }, 404)
 
   return inProject(exists ? dir : null, () => {
-    const before = isOpen() ? latestVersion(current()) : null
+    const before = isOpen() ? snapshot(current()) : new Map<string, string>()
     const said = parsed as Record<string, unknown>
     // Looked up before the call too: a removed step is gone after it.
     const step = (id: unknown) =>
@@ -54,30 +60,63 @@ function runForAgent(name: string, args: unknown, parsed: object, run: () => unk
     const removed = step(said.id)
     const result = run()
     if (isOpen()) {
-      if (!READS.test(name)) sync(name === 'restore_version' ? 'restore' : 'mcp')
+      if (!READS.test(name)) sync()
       const root = current()
-      // A project made by this very call starts from where it is now.
-      const since = before ?? Math.max(0, latestVersion(root) - 1)
       const about = removed ?? step((result as { interaction?: { id: string } } | undefined)?.interaction?.id)
       const target = ['file', 'screen', 'name', 'element', 'id'].map((k) => said[k]).find((v) => typeof v === 'string')
       const what = about
         ? { target: about.id, label: `${about.from}：${about.description || about.elementText || about.trigger}` }
         : { target: target as string | undefined }
-      recordCall(root, { prompt, replyingTo: replyingTo.trim() }, name, what, since)
+      recordCall(root, { prompt, replyingTo: replyingTo.trim() }, name, what, changedSince(before, root))
     }
     return result
   })
 }
 
-/** Runs one action for the app or an agent, then records what it changed. */
+/**
+ * Keeps a failed call with the project it named, or with the open one when it named none that
+ * is there, so that people can see where their agent got stuck.
+ */
+function keepFailure(name: string, args: unknown, error: unknown) {
+  try {
+    const argument = projectArgument(name)
+    const value = argument ? (args as Record<string, unknown> | undefined)?.[argument] : undefined
+    let root: string | null = null
+    try {
+      if (typeof value === 'string' && value) root = projectRoot(config.dataDir, value)
+    } catch {
+      // A name that cannot be a project.
+    }
+    if (!root || !isProject(root)) root = isOpen() ? current() : null
+    if (!root) return
+    const said = error instanceof Error ? error.message : String(error)
+    // Errors other than ours can name folders of the server.
+    recordFailure(root, args, name, error instanceof AppError ? said : said.replace(/'\/[^']*'/g, '…'))
+    notify()
+  } catch (failed) {
+    console.error('Could not keep a failed call:', failed)
+  }
+}
+
+/** Runs one action for the app or an agent, and keeps what an agent could not do. */
 export function runAction(name: string, args: unknown, source: 'app' | 'mcp'): unknown {
+  try {
+    return perform(name, args, source)
+  } catch (error) {
+    if (source === 'mcp') keepFailure(name, args, error)
+    throw error
+  }
+}
+
+/** Runs the action, then records what it changed. */
+function perform(name: string, args: unknown, source: 'app' | 'mcp'): unknown {
   const action = Object.hasOwn(actions, name) ? actions[name] : undefined
   if (!action || (source === 'mcp' && !action.mcp)) throw new AppError('unknownAction', {}, 404)
   const parsed = action.input.safeParse(args ?? {})
   if (!parsed.success) throw new AppError('invalidInput', { detail: z.prettifyError(parsed.error) })
   const run = () => action.run(parsed.data as never, source)
   const result = source === 'mcp' ? runForAgent(name, args, parsed.data, run) : run()
-  if (source === 'app' && isOpen()) sync(name === 'restore_version' ? 'restore' : source)
+  if (source === 'app' && isOpen()) sync()
   // The design system can change with no project open.
   notify()
   return result ?? null

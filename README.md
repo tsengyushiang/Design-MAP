@@ -8,18 +8,20 @@ Mark up working HTML designs, align with your design system, and generate prompt
 
 | Area | Purpose |
 |---|---|
-| **Projects** (專案) | Screens (use them, follow the steps, comment) and Statistics (charts of tool calls and files changed over time). Screens also shows what agents are doing, every message typed to them with the files it changed, and the brief. |
-| **Design system** (設計規範) | Tokens, Terminology, Components (one variant at a time) and History, shared by all projects. |
+| **Projects** (專案) | Screens (use them, follow the steps, comment), Components (those the project has, with how often it uses each) and Statistics (charts of tool calls and files changed over time). Screens also shows what agents are doing, every message typed to them with the files it changed, and the brief. |
+| **Design system** (設計規範) | Tokens, Terminology, Components (one variant at a time); projects take a copy. |
 
 ```
-Draft → Mark → Align → Prompt / MCP → Change (by agent) → Compare → Mark again
+Draft → Mark → Align → Prompt / MCP → Change (by agent) → Mark again
 ```
 
 ## Design system
 
 Tokens (with a description of when to use each), terminology, base styles, components
-(HTML, CSS and JavaScript) and fonts belong to the whole app, and every project must follow them. People and agents can change
-them; each change is a version and can be undone. See [design.md](design.md#design-system).
+(HTML, CSS and JavaScript) and fonts form the design system. A new project takes a copy and keeps it
+until you ask your agent to sync it; a project can also make components of its own, kept apart in
+`project-components/`. No earlier states are kept, to save space: a change cannot be undone, so
+download a project to keep a copy. See [design.md](design.md#design-system).
 
 ## Principles
 

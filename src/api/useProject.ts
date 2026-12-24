@@ -50,7 +50,7 @@ export function useProject() {
     }
   }, [load])
 
-  const files = state && [state.path, state.versions.at(-1)?.hash, state.systemVersions.at(-1)?.number].join()
+  const files = state && [state.path, state.revision, state.systemRevision].join()
   useEffect(() => setRevision((n) => n + 1), [files])
 
   return { state, revision, error, clearError, act }

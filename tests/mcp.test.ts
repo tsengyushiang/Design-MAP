@@ -3,14 +3,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
-import type { Comment, ComponentInfo, Interaction, SiteMap } from '../shared/types.ts'
+import type { ActivityFailure, Comment, ComponentInfo, Interaction, SiteMap } from '../shared/types.ts'
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'map-mcp-'))
 process.env.DATA_DIR = data
 const { runAction } = await import('../server/actions/index.ts')
 const { handleMcp } = await import('../server/routes/mcp.ts')
 const { getState, prepareSystem } = await import('../server/services/workspace.ts')
-const { atCurrentComponents, versionRoot } = await import('../server/services/history.ts')
 prepareSystem()
 
 after(() => fs.rmSync(data, { recursive: true, force: true }))
@@ -18,7 +17,8 @@ after(() => fs.rmSync(data, { recursive: true, force: true }))
 const read = (file: string) => fs.readFileSync(path.join(data, 'shop', file), 'utf8')
 const agent = <T = unknown>(action: string, args: object = {}) =>
   runAction(action, { prompt: '做一個使用者列表', replyingTo: '', project: 'shop', ...args }, 'mcp') as T
-const comment = (args: object) => agent<Comment>('add_comment', args)
+// Comments are written by people, in the app.
+const comment = (args: object) => runAction('add_comment', args, 'app') as Comment
 const idOf = (source: string, key: string) =>
   new RegExp(`<[^>]*data-map-key="${key}"[^>]*>`).exec(source)?.[0].match(/data-map-id="([^"]+)"/)?.[1]
 const ids = (source: string) => [...source.matchAll(/data-map-id="([^"]+)"/g)].map((m) => m[1])
@@ -85,7 +85,9 @@ test('imports a split project and its map in one call, with warnings', () => {
   assert.match(html, /href="\.\.\/\.\.\/components\/button\/button\.css"/)
   assert.match(html, /src="users\.js"/)
   assert.ok(ids(html).length > 4 && new Set(ids(html)).size === ids(html).length)
-  assert.ok(fs.existsSync(path.join(data, '.system/components/badge/badge.css')))
+  // Components it brought are the project's own.
+  assert.ok(fs.existsSync(path.join(data, 'shop/project-components/badge/badge.css')))
+  assert.ok(!fs.existsSync(path.join(data, '.system/components/badge')))
   const map = agent<SiteMap>('get_map')
   assert.deepEqual(
     map.interactions.map((i) => i.order),
@@ -185,7 +187,7 @@ test('creates components and lets every copy follow, by key', () => {
   let html = read('features/users/users.html')
   assert.match(html, /<div[^>]*data-map-component="choice"/)
   assert.match(html, /<div[^>]*data-map-component-version="1"/)
-  assert.match(html, /components\/choice\/choice\.js/)
+  assert.match(html, /project-components\/choice\/choice\.js/)
   const saveId = idOf(html, 'save')!
   // Words the page chose for a prop stay.
   agent('update_file', { file: 'features/users/users.html', content: html.replace('>Sure?<', '>Delete user?<') })
@@ -217,19 +219,7 @@ test('creates components and lets every copy follow, by key', () => {
   assert.equal(info.description, 'Asks to confirm')
   assert.equal(info.copies.length, 2)
   assert.match(agent<{ js: string }>('get_component', { name: 'choice' }).js, /none/)
-  assert.match(read('components/choice/choice.js'), /none/)
-
-  // An old version is shown with the component as it is now.
-  const first = versionRoot(path.join(data, 'shop'), 1)
-  assert.match(
-    atCurrentComponents(path.join(data, '.system'), first, 'components/choice/choice.css').toString(),
-    /choice/,
-  )
-  const old = versionRoot(path.join(data, 'shop'), getState().versions.at(-4)!.number)
-  assert.doesNotMatch(
-    atCurrentComponents(path.join(data, '.system'), old, 'features/users/users.html').toString(),
-    /data-map-key="save"/,
-  )
+  assert.match(read('project-components/choice/choice.js'), /none/)
 })
 
 test('gives each copy of a modal its own id', () => {
@@ -243,13 +233,6 @@ test('gives each copy of a modal its own id', () => {
     content: html.replace('id="example-modal-2"', 'id="example-modal"'),
   })
   assert.ok(twice.warnings.some((w) => /used twice/.test(w)))
-})
-
-test('brings an earlier save back', () => {
-  const latest = getState().versions.at(-1)!.number
-  agent('restore_version', { number: 1 })
-  assert.ok(getState().versions.at(-1)!.number > latest)
-  agent('restore_version', { number: latest })
 })
 
 test('records steps and returns their problems', () => {
@@ -327,6 +310,28 @@ test('records each message with the calls made for it and the files they changed
   assert.equal(context.brief, 'A shop back office.')
   assert.equal(context.prompts.at(-2)!.prompt, '改標題')
   assert.throws(() => say('看', 'read_file', { file: 'features/home/home.html' }), /no file/)
+})
+
+test('keeps failed calls apart from the ones that count', () => {
+  const failures = () => runAction('get_failures', {}, 'app') as ActivityFailure[]
+  const calls = () => getState().prompts.flatMap((r) => r.calls).length
+  const before = [failures().length, calls()]
+  assert.throws(() => agent('read_file', { prompt: '看一下', file: 'nope.html' }), /no file/)
+  // Refused for the shape of its arguments, before anything runs.
+  assert.throws(() => agent('update_file', { prompt: '看一下', file: 'a.css', content: 5 }), /Invalid input/)
+  assert.deepEqual(
+    failures()
+      .slice(before[0])
+      .map((f) => [f.tool, f.target, f.prompt]),
+    [
+      ['read_file', 'nope.html', '看一下'],
+      ['update_file', 'a.css', '看一下'],
+    ],
+  )
+  assert.equal(calls(), before[1])
+  agent('list_files', { prompt: '看一下' })
+  assert.equal(failures().at(-1)!.message, getState().prompts.at(-1)!.id)
+  assert.ok(getState().failedAt)
 })
 
 test('tells an agent once of a new comment, and counts it taken when fetched', () => {

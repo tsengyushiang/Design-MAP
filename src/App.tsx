@@ -32,7 +32,7 @@ export function App() {
   return (
     <FeedbackContext value={feedback}>
       <Header state={state} act={act} area={area} />
-      {ready && <Tabs {...route} unsaved={!!state.systemPending} />}
+      {ready && <Tabs {...route} />}
       {error && <ErrorBanner error={error} onClose={clearError} />}
       {ready ? (
         <>

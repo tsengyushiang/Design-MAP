@@ -29,8 +29,8 @@ Dependencies point one way: routes → actions → services → lib.
 
 `services/system.ts` owns the shared store and copies it into projects; `services/seed.ts` creates
 it once; `services/compliance.ts` checks pages against it. An operation that changes it goes
-through `changeSystem` in `services/workspace.ts`, which records the version and updates every
-project.
+through `changeSystem` in `services/workspace.ts`; projects take the change over when they are
+synced.
 
 | Service | What it does |
 |---|---|
@@ -48,10 +48,11 @@ and system pages (`#system/tokens`). The system area previews files under `/prev
 
 ## Storage
 
-Plain files, no database. `DATA_DIR` holds one folder per project (with its `.map/` history),
+Plain files, no database. `DATA_DIR` holds one folder per project (with its records in `.map/`),
 `.system/` for the design system and `.current`, the open project.
 
-`services/history.ts` saves the files on every change. `lib/diff.ts` compares lines for the system history.
+No earlier states are kept. `services/snapshot.ts` compares the files before and after a call, to
+record what it changed, and zips a project for download.
 
 ## Preview
 

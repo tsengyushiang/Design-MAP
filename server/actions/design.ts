@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { STEP_TYPES, TRIGGERS } from '../../shared/constants.ts'
-import { config } from '../config.ts'
 import { messages } from '../services/check.ts'
 import { deleteScreenComments, listComments, renameCommentScreen } from '../services/comments.ts'
 import * as map from '../services/map.ts'
@@ -35,18 +34,20 @@ export const designActions = {
     { name: text, template: optional },
     (a) => {
       screens.createScreen(current(), a.name, a.template || undefined)
-      screens.syncScreens(current(), config.systemDir)
+      screens.syncScreens(current(), current())
       return { file: screens.screenPath(a.name) }
     },
     agent,
   ),
-  rename_screen: define('Rename a screen', { name: text, to: text }, ({ name, to }) => {
-    if (name === to) return
-    screens.renameScreen(current(), name, to)
-    if (listComments(current()).length) renameCommentScreen(current(), name, to)
-  }),
-  duplicate_screen: define('Copy a screen', { name: text, to: text }, (a) =>
-    screens.duplicateScreen(current(), a.name, a.to),
+  rename_screen: define(
+    'Rename a screen; its links, steps and comments follow',
+    { name: text, to: text },
+    ({ name, to }) => {
+      if (name === to) return
+      screens.renameScreen(current(), name, to)
+      if (listComments(current()).length) renameCommentScreen(current(), name, to)
+    },
+    agent,
   ),
   delete_screen: define(
     'Delete a screen with its files and comments, when the user asks for it',

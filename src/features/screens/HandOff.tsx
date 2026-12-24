@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Comment } from '../../../shared/types.ts'
 import type { Act } from '../../api/types.ts'
@@ -12,6 +12,9 @@ interface Props {
   project: string
 }
 
+/** After this long no agent is looking by itself: the person has to ask one. */
+const UNNOTICED = 60_000
+
 /** How comments no agent has taken yet reach one: on its own through MCP, or as text pasted to it. */
 export function HandOff({ act, comments, project }: Props) {
   const { t } = useTranslation()
@@ -19,6 +22,12 @@ export function HandOff({ act, comments, project }: Props) {
   /** Text that could not be copied, to be copied by hand. */
   const [shown, setShown] = useState('')
   const waiting = comments.filter((c) => c.status === 'open')
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 5000)
+    return () => clearInterval(timer)
+  }, [])
+  const unnoticed = waiting.filter((c) => now - Date.parse(c.time ?? '') > UNNOTICED).length
 
   const copy = async (text: string) => {
     try {
@@ -38,6 +47,11 @@ export function HandOff({ act, comments, project }: Props) {
   return (
     <div className="handoff">
       {shown && <textarea aria-label={t('handOff.prompt')} readOnly rows={6} value={shown} />}
+      {unnoticed > 0 && (
+        <p className="unnoticed" role="status">
+          {t('handOff.unnoticed', { count: unnoticed })}
+        </p>
+      )}
       <div className="row">
         {waiting.length > 0 && (
           <button className="ghost" onClick={copyPrompt}>

@@ -4,7 +4,7 @@ import type { Comment, Interaction, Problem } from '../../shared/types.ts'
 import { errorMessage } from '../../shared/errors.ts'
 import { listFiles, readJson } from '../lib/files.ts'
 import { allElements, attr, bodyElements, isInteractive, itemOf, textOf, type Element } from '../lib/html.ts'
-import { componentNames, parsePage, readPart, templateOf } from './components.ts'
+import { componentNames, parsePage, readPart, templateOf, componentDir, componentFile } from './components.ts'
 import { checkScreen, systemRules } from './compliance.ts'
 import { readMap, stepProblems } from './map.ts'
 import { screenNames, screenPath } from './screens.ts'
@@ -108,7 +108,8 @@ export interface Reference {
 /** Every element that a comment or a step of a project points at. */
 export function references(root: string): Reference[] {
   const comments = readJson<Comment[]>(path.join(root, '.map', 'comments.json'), []).filter(
-    (c) => c.status !== 'resolved',
+    // Comments on the project's components point at no screen.
+    (c) => c.status !== 'resolved' && !c.component,
   )
   const steps: Interaction[] = readMap(root).interactions
   return [
@@ -184,15 +185,15 @@ export function checkProject(system: string, root: string): Record<string, Probl
     ],
   ])
   for (const name of componentNames(root)) {
-    const files = [`components/${name}/${name}.html`, `components/${name}/${name}.js`]
-    found.push([`components/${name}`, files.flatMap((f) => fileProblems(root, f))])
+    const files = [componentFile(root, name, 'html'), componentFile(root, name, 'js')]
+    found.push([componentDir(root, name), files.flatMap((f) => fileProblems(root, f))])
   }
   return Object.fromEntries(found.filter(([, problems]) => problems.length))
 }
 
 /** Problems of one component: its files, and keys two elements of a variant share. */
 export function componentProblems(system: string, name: string): Problem[] {
-  return ['html', 'js'].flatMap((e) => fileProblems(system, `components/${name}/${name}.${e}`))
+  return ['html', 'js'].flatMap((e) => fileProblems(system, `${componentDir(system, name)}/${name}.${e}`))
 }
 
 export const templateKeys = (system: string, name: string) => {

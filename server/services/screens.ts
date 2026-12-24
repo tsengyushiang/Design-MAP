@@ -105,16 +105,6 @@ function renameOwnFiles(folder: string, from: string, to: string) {
   if (next !== source) writeAtomic(html, next)
 }
 
-/** The copy gets its own IDs, so comments stay with the original. */
-export function duplicateScreen(root: string, name: string, to: string) {
-  const from = existing(root, name)
-  const folder = vacant(root, to)
-  fs.cpSync(from, folder, { recursive: true })
-  renameOwnFiles(folder, name, to)
-  const html = screenFile(root, to)
-  writeAtomic(html, fs.readFileSync(html, 'utf8').replace(/\s+data-map-(?:id|rev)="[^"]*"/g, ''))
-}
-
 export function renameScreen(root: string, name: string, to: string) {
   const map = readMap(root)
   const from = existing(root, name)

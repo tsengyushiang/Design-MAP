@@ -229,11 +229,13 @@ export const RULES = `Structure
 - index.html is the entry point. Each feature is a folder, features/<name>/, with <name>.html, and
   <name>.css and <name>.js when it needs them. Every page must work when double-clicked (file://):
   relative paths only, plain <script> (no type="module"), no fetch().
-- UI used by two or more features is a component, components/<name>/ with <name>.html (a demo page
+- UI used by two or more features is a component, project-components/<name>/ with <name>.html (a demo page
   that opens on its own), <name>.css and <name>.js. Every modal uses the modal component: content
   for one feature goes inside the copy, its code in the feature folder.
-- styles/ holds the design tokens and base.css only. Components, tokens, base.css and terminology
-  are one design system shared by all projects: change them with their own tools, and ask first.
+- styles/ holds the design tokens and base.css only. Tokens, base.css, terminology and the
+  components the project was given are its copy of the design system: do not edit them here.
+  The design system changes with its own tools, only when the user asks, and reaches this project
+  with sync_design_system. New components are the project's own.
 - A demo page declares variants with <section data-variant="name" data-title="Title">. The element
   with data-component="<name>", or else the first one, is what pages copy. <meta name="description">
   says when to use it; <meta name="state:open" content="<data-map-key>"> names a state of its own and
@@ -257,7 +259,7 @@ IDs
 Usage guide (the map)
 - Every interaction has a step: the element (its data-map-key), the trigger, what comes of it, and
   notes. Update the map whenever interactions are added, changed or removed.
-- After writing, fix the warnings that come back before marking a request as resolved.`
+- After writing, fix the warnings that come back before saying that a comment is done.`
 
 /** Files of a new project. The design system is copied in next to them. */
 export const projectFiles: Record<string, string> = {

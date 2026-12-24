@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ComponentInfo } from '../../../shared/types.ts'
 import { componentHref } from './route.ts'
@@ -7,45 +6,61 @@ interface Props {
   components: ComponentInfo[]
   name: string
   variant: string
+  /** They are those of the open project, not of the design system. */
+  own: boolean
   /** Unresolved comments per component. */
   comments: Map<string, number>
 }
 
-/** Components and their variants, with search. */
-export function ComponentTree({ components, name, variant, comments }: Props) {
+const GROUPS = ['project', 'system'] as const
+
+/**
+ * Components and their variants. A project shows what it made and what the design system gave it
+ * one at a time: the tab of the component being looked at is the open one.
+ */
+export function ComponentTree({ components, name, variant, own, comments }: Props) {
   const { t } = useTranslation()
-  const [search, setSearch] = useState('')
-  const wanted = search.trim().toLowerCase()
-  const has = (text: string) => text.toLowerCase().includes(wanted)
-  const found = components.filter((c) => has(c.name) || c.variants.some((v) => has(v.title)))
+  const open = components.find((c) => c.name === name)?.from
+  const shown = own ? components.filter((c) => c.from === open) : components
 
   return (
     <nav>
-      <input
-        type="search"
-        aria-label={t('components.search')}
-        placeholder={t('components.search')}
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-      />
+      {own && (
+        <div className="segmented">
+          {GROUPS.map((from) => {
+            const first = components.find((c) => c.from === from)
+            return (
+              <button
+                key={from}
+                aria-pressed={from === open}
+                disabled={!first}
+                onClick={() => {
+                  if (from !== open)
+                    location.hash = componentHref({ name: first!.name, variant: first!.variants[0]?.id }, own)
+                }}
+              >
+                {t(`components.from.${from}`)}
+              </button>
+            )
+          })}
+        </div>
+      )}
       <ul className="tree">
-        {found.map((c) => (
+        {shown.map((c) => (
           <li key={c.name}>
             <b>{c.name}</b>
             {!!comments.get(c.name) && <span className="badge">{comments.get(c.name)}</span>}
             <ul>
-              {c.variants
-                .filter((v) => has(c.name) || has(v.title))
-                .map((v) => (
-                  <li key={v.id}>
-                    <a
-                      href={componentHref({ name: c.name, variant: v.id })}
-                      aria-current={c.name === name && v.id === variant ? 'true' : undefined}
-                    >
-                      {v.title}
-                    </a>
-                  </li>
-                ))}
+              {c.variants.map((v) => (
+                <li key={v.id}>
+                  <a
+                    href={componentHref({ name: c.name, variant: v.id }, own)}
+                    aria-current={c.name === name && v.id === variant ? 'true' : undefined}
+                  >
+                    {v.title}
+                  </a>
+                </li>
+              ))}
             </ul>
           </li>
         ))}

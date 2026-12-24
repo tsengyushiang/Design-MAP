@@ -3,7 +3,7 @@ import { AREAS, hrefOf } from './pages.ts'
 import type { Route } from './route.ts'
 
 /** The pages of the area being shown, and what applies to all of them. */
-export function Tabs({ area, name, unsaved }: Route & { unsaved: boolean }) {
+export function Tabs({ area, name }: Route) {
   const { t } = useTranslation()
   return (
     <div className="tabs">
@@ -15,12 +15,6 @@ export function Tabs({ area, name, unsaved }: Route & { unsaved: boolean }) {
           aria-current={key === name ? 'page' : undefined}
         >
           {t(page.title as 'tabs.screens')}
-          {unsaved && area === 'system' && key === 'history' && (
-            <span className="dot" title={t('system.unsaved')}>
-              {' '}
-              ●
-            </span>
-          )}
         </a>
       ))}
       <span className="spacer" />

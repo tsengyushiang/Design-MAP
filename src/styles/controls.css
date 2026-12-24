@@ -302,17 +302,6 @@ summary:hover {
   background: var(--ui-accent-50);
   color: var(--ui-accent-800);
 }
-.segmented.modes {
-  margin-right: var(--ui-6);
-}
-.history .segmented.modes {
-  margin-right: 0;
-}
-.segmented.modes button[aria-pressed='true'] {
-  border-color: var(--ui-accent-600);
-  background: var(--ui-accent-600);
-  color: var(--ui-white);
-}
 
 /* Cards */
 article {

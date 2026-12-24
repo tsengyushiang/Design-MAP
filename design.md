@@ -7,8 +7,8 @@ Goal: create working screens that share tokens and components, ready to deliver.
 
 The header switches between two areas, each with its own plain row of tabs.
 
-- **Projects** (專案): Screens, History, Statistics.
-- **Design system** (設計規範): Tokens, Terminology, Components, History. It needs no project;
+- **Projects** (專案): Screens, Components (of the project), Statistics.
+- **Design system** (設計規範): Tokens, Terminology, Components. It needs no project;
   tokens are shown as a specimen sheet, components one variant at a time.
 
 A visible "New project" button sits in the header. The project menu switches projects and deletes
@@ -56,7 +56,7 @@ So that a project can be picked up again, by the same person or someone else.
 - The brief is a few hundred words: the product, its users, decisions and reasons, what is left.
   Agents keep it current with `update_brief`, people edit it on the Screens page.
 - `get_context` returns the brief and the latest messages with their files.
-- Kept in `.map/` (`brief.md`, `prompts.json`), so it is not part of versions or downloads. There is no
+- Kept in `.map/` (`brief.md`, `prompts.json`), so it is not part of downloads. There is no
   login: anyone who can open the app can read what was typed.
 - Every tool call names its project (`project`), so what the app shows never decides what an agent
   changes; an agent that was not told which one asks. The prompt made from comments starts with
@@ -87,29 +87,37 @@ never meet the design tokens of the user.
 
 ## Design system
 
-Tokens, terminology, base styles (`styles/base.css`), components and fonts belong to the whole app,
-not to a project. Every project must follow them.
+Tokens, terminology, base styles (`styles/base.css`), components and fonts are one store, `.system`
+in the data folder, shared by the app. **A project takes a copy of it** and is built, previewed,
+checked and downloaded with that copy, so a change to the system touches no project by itself.
 
-- One store, `.system` in the data folder, with its own version history (number, time, source,
-  message, what changed). Any version can be restored; all projects follow.
-- A change applies to all projects at once but is not a version until a person saves it on the
-  History page, which shows a dot while something is unsaved. The message box starts with what the
-  agent said it changed (`summary`, required of agents), or a list of the changes, and can be
-  rewritten. Unsaved changes can be discarded. Restoring is such a change too, and waits until
-  nothing else is unsaved.
-- Each project holds a copy, so previews and downloads are self-contained. The copy cannot
-  diverge: it is written again when the project is opened, when the system changes, after a
-  restore and after an outside edit.
-- A component change applies to every project: copies on pages are written again from the new
-  component. Past versions are shown and downloaded with the components as they are now.
-- People and agents both change the system through its own operations. Agents cannot write the
-  copies in a project; `styles/base.css` is written with `update_file`.
-- Agents cannot write a page that breaks the system: `<style>`, style attributes, words listed under
-  `avoid`, or component copies whose structure or words differ. Screens edited outside the app are
-  reported on the Screens page and by `check_screens`.
+- A new project is given the system as it is. `sync_design_system` gives a project the system
+  again, when the user asks an agent for it: tokens, terminology, base styles, fonts and the
+  system's components are overwritten, the copies on pages follow, and it answers with what changed
+  and what is now wrong. It cannot be undone.
+- A change to the system takes effect at once: there is no step where a person saves or approves it.
+- A project also has **components of its own**, for UI it uses often, on its own Components tab.
+  They are kept in `project-components/`, apart from the system's copies in `components/`. Agents
+  make them (`create_component`, or `import_project`), they change with their pages, and a sync
+  leaves them alone. When the system later has the same name, the project's own stays.
+  `create_component` with scope `system` adds to the system instead.
+- A project's Components tab lists both what it made and its copies of the system's, each with how
+  often its screens use it: copies the server put there, and markup written with the component's
+  outermost class. A copy of a system component is only looked at there; it is commented on and
+  changed in the design system, whose own pages count nothing.
+- A page holds the markup itself, not a reference to it, and links the component's CSS and JS.
+  Only copies put by `insert_component` are rewritten when the component's markup changes.
+- `delete_component` removes one. Deleting from the system leaves projects alone; at their next
+  sync it goes, or, where a screen still uses it, stays as the project's own.
+- Agents cannot write the system's files in a project; `styles/base.css` written with
+  `update_file` changes the system.
+- Agents cannot write a page that breaks the project's copy: `<style>`, style attributes, words
+  listed under `avoid`, or component copies whose structure or words differ. Screens edited outside
+  the app are reported on the Screens page and by `check_screens`.
 - There is no login, so anyone who can open the app can change the system.
-- When it is first created, the system takes the design of the existing projects. The optional
-  setting `SEED_PROJECT` names the one that wins when they differ.
+- When it is first created, the system takes the design of the existing projects; the optional
+  setting `SEED_PROJECT` names the one that wins when they differ. Projects of earlier releases,
+  which followed the system, are given their copy when the server starts.
 
 ## V1
 
@@ -124,7 +132,8 @@ not to a project. Every project must follow them.
 ### Screens
 
 - A screen is a feature: `features/<name>/` with its HTML, CSS and JS. The list shows every one; its
-  menu renames it. Screens are added and deleted by asking an agent (`create_screen`, `delete_screen`),
+  menu renames it. Screens are added, renamed and deleted by asking an agent (`create_screen`, `rename_screen`,
+  `delete_screen`),
   not in the app.
 - Links to the tokens, base styles and the components a page uses are added by the server.
 - Links between features are ordinary relative links, so they work from `index.html` too.
@@ -136,7 +145,7 @@ not to a project. Every project must follow them.
   instead, so that a click selects an element and triggers nothing; the one under the pointer is
   framed first. It sits with Freeze, Reload and "Show hidden blocks" in a floating toolbar.
 - Desktop, tablet and mobile are nested bars above the preview.
-- A download button, in the row with the Screens and History tabs, saves the project as a zip,
+- A download button, in the row with the Screens and Statistics tabs, saves the project as a zip,
   without `map.json`.
 - No drag-and-drop canvas: screens are built by agents.
 
@@ -162,35 +171,47 @@ not to a project. Every project must follow them.
 - A comment is sent as it is added; there is no review step. It shows one of three states:
   **waiting** (等待抓取), **taken** (已抓取, as soon as an agent fetches it with `get_prompt` or its
   text is copied) and **implemented** (已實作: an element on its screen got the comment's
-  `data-map-rev` in a later save; for a component, the component has a newer version). One that is
+  `data-map-rev` and is not as it was when asked; for a component, the component has a newer version
+  or a design token its style uses has another value). One that is
   not implemented stays beside the screen. A taken one can be sent again (再送一次). A card has icons to show, send again and delete (after a
   confirmation); a comment is not edited, but deleted and written anew. Agents have no
   tool to set a state.
+- A comment still waiting after a minute says so under the box, asking the person to tell their
+  agent to fetch it.
 - MCP cannot wake an idle agent. The page offers a `/loop` command that makes Claude Code look every
   5 minutes while it is open, and do all it finds.
 - An agent at work is told once, with the result of its next call, that comments were added. It
   is to ask the user whether to do them before taking its next step.
 
 
-### Saves
-- The project is saved on every change, out of sight: it is how the files a message changed are
-  known, and an agent can bring an earlier save back (`restore_version`). There is no version history
-  page for projects.
+### No history
+- Neither projects nor the design system keep earlier states, to save space: there is no version
+  list, comparison or restore, and no change can be undone. Downloading a project keeps a copy.
+- What a call changed is told by looking at the files before and after it. What earlier releases
+  had saved is deleted when the server starts.
 
 ### Statistics
-- When agents worked on the open project: the number of messages, tool calls and files changed, then
-  column charts (Recharts) of tool calls and of files changed, by date or by time of day, in the browser's
-  local time. A file counts once in each column. The same numbers are in a table below.
+- Time is chosen first, at the top: all of it, or one date or hour of the day (browser's local time),
+  picked in a column chart (Recharts) of tool calls; the latest is chosen to begin with. Everything
+  below, and the listed messages, is about that time: the numbers of messages, tool calls
+  and files changed, the rankings and the failures.
 - Which tools were called how often, and which files were changed most often (one for each call
-  that changed it; the 10 most, the rest in a list).
-- Laid out as one board that fits the window: the totals, the two rankings side by side, then the
-  two charts over time.
+  that changed it; the 10 most).
+- Laid out as one board: the choice of time, the totals, then the two rankings side by side.
+- Failed calls of agents, also those refused for their arguments: tool, target, how often, the
+  error and the message; clicking one lists its message. They are not
+  among the calls anything else counts. Only the tool, the target, the time, the error (300
+  characters) and the message are kept (`.map/failures.json`, the latest 200), with the project the
+  call named, else the open one. Without a failure the card is not shown.
+- Tools never called in the project are listed, to show which are of no use: first those no
+  project ever called, with their 0 (the title counts these), then, faded, those other projects
+  did call, with how often; hovering one names the projects (`get_other_tool_use`).
+  `list_projects` is left out: it belongs to no project and is not recorded.
+- Clicking a bar (a tool or a file) or a failure lists beside the board the messages that led to
+  it, the newest first, each with what it answered and how many such calls it made. With a date or hour
+  chosen, its messages are listed without a pick. Over all time there is no list without one;
+  picking again or ✕ lets it go.
 - Counted from every record of the project (`get_activity`), so only what agents did through MCP.
-
-### System history
-
-- Versions are listed on the left. Choosing one shows, on the right, its changed lines in
-  tokens.yaml, terminology.yaml, the component styles and components (`get_system_diff`).
 
 ### Terminology
 - `terminology.yaml` lists the words screens use, per language, and words to avoid.
@@ -201,15 +222,18 @@ not to a project. Every project must follow them.
 
 ### Components
 
-- A component is a folder, `components/<name>/`: a demo page that opens on its own, CSS and JS. The
+- A component is a folder, `components/<name>/` (of the design system, and a project's copy of it) or
+  `project-components/<name>/` (made by the project): a demo page that opens on its own, CSS and JS. The
   demo page declares variants (`<section data-variant>`), when to use it and states of its own.
 - Pages hold copies of the markup, marked with the name and `data-map-component-version`, and link
   the component's CSS and JS. `insert_component` gives each copy its own `id`, so copies do not act
   on each other. Built in: button, tab, field, card, table and modal; every modal
   uses the modal component.
-- Design system › Components shows a tree of components and variants with search, and one variant
+- Design system › Components, and a project's Components tab, show a tree of components and variants (in a project, what it made and what the
+  design system gave it are two tabs), and one variant
   in its own frame, on a dotted background that tells the component from the page. It is annotated exactly like a screen: the same floating toolbar (Annotate,
-  Freeze, Reload), width bars, shortcut keys and comment box. There are no state buttons: a state is
+  Freeze, Reload), width bars, shortcut keys and comment box, and the same right column: what agents
+  are doing, the brief and history windows, the comments still to do, and the `/loop` command. There are no state buttons: a state is
   reached by using the component and freezing it. Each variant has its own link.
 
 ### Agents (MCP)
@@ -217,14 +241,15 @@ not to a project. Every project must follow them.
 Context (`get_context`, `update_brief`), projects and files
 (`list_projects`, `create_project`, `import_project`,
 `list_files`, `read_file`, `update_file`, `delete_file`, `upload_asset`), screens and the guide
-(`create_screen`, `set_start`, `get_map`, `add_interaction`, `update_interaction`,
-`delete_interaction`), the token, terminology and component operations, `check_screens`, the design
-system versions, and the review operations in the review spec. Deleting a project is not offered to
+(`create_screen`, `rename_screen`, `delete_screen`, `set_start`, `get_map`, `add_interaction`, `update_interaction`,
+`delete_interaction`), the token, terminology and component operations, `check_screens`,
+`sync_design_system`, and the review operations in the review spec. Deleting a project is not offered to
 agents.
 
 `import_project` uploads the split files and the map in one call. Problems with the map and with
 keys are returned as warnings; a path outside the project or an existing design system file
-refuses the whole import. Components it does not have yet join the design system.
+refuses the whole import. Components it does not have yet, under `project-components/<name>/`, become
+the project's own.
 
 ### Shared with Review
 Element IDs, file storage, download and safety rules follow [review.md](review.md).

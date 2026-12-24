@@ -3,14 +3,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
-import type { SystemVersion } from '../shared/types.ts'
 
 // The configuration is read on import, so the data folder has to be set first.
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'map-data-'))
 process.env.DATA_DIR = data
 process.env.SEED_PROJECT = 'test'
 const { runAction } = await import('../server/actions/index.ts')
-const { listVersions } = await import('../server/services/history.ts')
 const { getState, openProject, prepareSystem } = await import('../server/services/workspace.ts')
 
 const at = (...parts: string[]) => path.join(data, ...parts)
@@ -19,6 +17,7 @@ const write = (file: string, content: string) => {
   fs.mkdirSync(path.dirname(at(file)), { recursive: true })
   fs.writeFileSync(at(file), content)
 }
+const { addComponentComment, componentComments } = await import('../server/services/comments.ts')
 const agent = <T = unknown>(action: string, args: object = {}) =>
   runAction(action, { prompt: 'test', replyingTo: '', project: 'test', ...args }, 'mcp') as T
 
@@ -112,34 +111,75 @@ test('moves older projects to feature folders and keeps what clicks did', () => 
       ['open-modal', false],
     ],
   )
-  assert.equal(listVersions(at('test'))[1].source, 'migrate')
   assert.match(read('test/index.html'), /features\/home\/home\.html/)
 })
 
-test('versions every change of the system, updates all projects and restores', () => {
-  const first = agent<SystemVersion[]>('list_system_versions').length
-  assert.throws(() => agent('update_token', { name: '--color-primary', value: '#abcdef' }), { code: 'summaryNeeded' })
-  agent('update_token', { name: '--color-primary', value: '#abcdef', summary: 'Softer primary' })
-  for (const name of ['test', 'other']) assert.match(read(`${name}/styles/tokens.css`), /#abcdef/)
-  // It applies at once, and is a version only once a person saves it.
-  assert.equal(agent<SystemVersion[]>('list_system_versions').length, first)
-  assert.deepEqual(getState().systemPending!.summaries, ['Softer primary'])
-  assert.throws(() => agent('restore_system_version', { number: first, summary: 'back' }), { code: 'saveFirst' })
-  assert.throws(() => agent('save_system_version', { message: 'x' }), { code: 'unknownAction' })
-  runAction('save_system_version', { message: 'My words' }, 'app')
-  assert.equal(getState().systemPending, null)
-  const last = agent<SystemVersion[]>('list_system_versions').at(-1)!
-  assert.equal(last.message, 'My words')
-  assert.equal(last.source, 'mcp')
-  assert.deepEqual(last.items, [{ kind: 'token', name: 'color-primary', change: 'changed' }])
-  agent('restore_system_version', { number: first, summary: 'Back to the first' })
-  assert.match(read('test/styles/tokens.css'), /#111111/)
-  runAction('discard_system_changes', {}, 'app')
+test('leaves projects alone when the system changes, until they are synced', () => {
+  agent('update_token', { name: '--color-primary', value: '#abcdef' })
+  assert.match(read('.system/styles/tokens.css'), /#abcdef/)
+  for (const name of ['test', 'other']) assert.match(read(`${name}/styles/tokens.css`), /#111111/)
+  const synced = agent<{ changed: unknown[] }>('sync_design_system')
+  assert.deepEqual(synced.changed, [{ kind: 'token', name: 'color-primary', change: 'changed' }])
   assert.match(read('test/styles/tokens.css'), /#abcdef/)
-  agent('restore_system_version', { number: first, summary: 'Back to the first' })
-  assert.throws(() => agent('save_tokens', { yaml: 'color:\n  primary: "#000000"\n', summary: 'Less' }), {
-    code: 'tokenInUse',
+  assert.match(read('other/styles/tokens.css'), /#111111/)
+  assert.throws(() => agent('save_tokens', { yaml: 'color:\n  primary: "#000000"\n' }), { code: 'tokenInUse' })
+  // Nothing of how things were is kept.
+  for (const name of ['.system', 'test', 'other']) assert.ok(!fs.existsSync(at(name, '.map/versions')), name)
+})
+
+test('keeps the components a project made through a sync', () => {
+  agent('create_component', { name: 'price', html: '<div class="price">9</div>', css: '.price { margin: 0; }\n' })
+  assert.ok(fs.existsSync(at('test/project-components/price/price.html')))
+  assert.ok(!fs.existsSync(at('.system/components/price')))
+  assert.deepEqual(
+    getState()
+      .projectComponents.filter((c) => c.from === 'project')
+      .map((c) => c.name),
+    ['price'],
+  )
+  agent('create_component', { name: 'tag', scope: 'system', html: '<i class="tag">New</i>', summary: 'A tag' })
+  assert.ok(!fs.existsSync(at('test/components/tag')))
+  assert.throws(() => agent('insert_component', { name: 'tag', screen: 'home' }), { code: 'componentNotFound' })
+  agent('sync_design_system')
+  assert.ok(fs.existsSync(at('test/components/tag/tag.html')))
+  assert.ok(fs.existsSync(at('test/project-components/price/price.html')))
+
+  // A name the system takes later does not take over the project's own.
+  agent('create_component', { name: 'card2', html: '<div class="card2">mine</div>' })
+  write('.system/components/card2/card2.html', read('.system/components/tag/tag.html').replaceAll('tag', 'card2'))
+  const synced = agent<{ keptOwnComponents: string[] }>('sync_design_system')
+  assert.deepEqual(synced.keptOwnComponents, ['card2'])
+  assert.match(read('test/project-components/card2/card2.html'), /mine/)
+
+  // The project's own can be removed; those the system gave cannot.
+  assert.throws(() => agent('delete_file', { file: 'components/tag/tag.html' }), { code: 'systemFile' })
+  agent('delete_file', { file: 'project-components/price/price.html' })
+  assert.ok(!fs.existsSync(at('test/project-components/price/price.html')))
+})
+
+test('moves a component out of the system without breaking a project that uses it', () => {
+  agent('create_component', {
+    name: 'bar',
+    scope: 'system',
+    html: '<nav class="bar">Menu</nav>',
+    css: '.bar { margin: 0; }\n',
+    summary: 'A bar',
   })
+  agent('create_component', { name: 'spare', scope: 'system', html: '<i class="spare">x</i>', summary: 'Spare' })
+  agent('sync_design_system')
+  // Written by its class, without the mark a copy carries.
+  const home = read('test/features/home/home.html')
+  agent('update_file', {
+    file: 'features/home/home.html',
+    content: home.replace('</body>', '<nav class="bar">Menu</nav></body>'),
+  })
+  agent('delete_component', { name: 'bar', summary: 'Only one project needs it' })
+  agent('delete_component', { name: 'spare', summary: 'Unused' })
+  agent('sync_design_system')
+  assert.ok(fs.existsSync(at('test/project-components/bar/bar.html')))
+  assert.ok(!fs.existsSync(at('test/components/spare')))
+  assert.ok(getState().projectComponents.some((c) => c.name === 'bar'))
+  assert.throws(() => agent('delete_component', { name: 'bar' }), { code: 'invalidInput' })
 })
 
 test('lets agents change the system only through its own operations', () => {
@@ -147,13 +187,12 @@ test('lets agents change the system only through its own operations', () => {
   for (const file of [...spellings, 'components/x/x.html', 'features/../styles/tokens.css']) {
     assert.throws(() => agent('update_file', { file, content: '' }), { code: 'systemFile' }, file)
   }
-  // Base styles have no tool of their own: update_file writes them for every project.
-  agent('update_file', {
-    file: 'styles/base.css',
-    content: `${read('.system/styles/base.css')}.new { margin: 0; }\n`,
-    summary: 'A new class',
-  })
-  assert.match(read('other/styles/base.css'), /\.new/)
+  // Base styles have no tool of their own: update_file writes them to the system.
+  const content = `${read('.system/styles/base.css')}.new { margin: 0; }\n`
+  const said = agent<{ warnings: string[] }>('update_file', { file: 'styles/base.css', content, summary: 'A class' })
+  assert.match(said.warnings[0], /sync_design_system/)
+  assert.match(read('.system/styles/base.css'), /\.new/)
+  assert.doesNotMatch(read('test/styles/base.css'), /\.new/)
 })
 
 test('keeps when to use a token', () => {
@@ -161,11 +200,44 @@ test('keeps when to use a token', () => {
     '.system/styles/tokens.yaml',
     'color:\n  primary:\n    value: "#2563eb"\n    description: Main actions\n  text: "#111111"\n',
   )
-  const listed = () => agent('list_tokens', {}) as { name: string; value: string; description?: string }[]
+  const listed = () =>
+    agent('list_tokens', { scope: 'system' }) as { name: string; value: string; description?: string }[]
   assert.deepEqual(listed()[0], { name: '--color-primary', value: '#2563eb', description: 'Main actions' })
   agent('update_token', { name: '--color-primary', value: '#1d4ed8', summary: 'Darker' })
   assert.equal(listed()[0].description, 'Main actions')
   agent('add_token', { name: '--radius', value: '6px', description: 'Corners', summary: 'Corners' })
   assert.equal(listed()[2].description, 'Corners')
-  assert.match(read('test/styles/tokens.css'), /--color-primary: #1d4ed8;/)
+  assert.match(read('.system/styles/tokens.css'), /--color-primary: #1d4ed8;/)
+})
+
+test('counts hand written markup as a copy of a component', () => {
+  agent('create_component', {
+    name: 'banner',
+    html: '<div class="banner"><p class="banner-text">Hi</p></div>',
+    css: '.banner { display: block; }\n',
+  })
+  agent('update_file', {
+    file: 'features/home/home.html',
+    content: read('test/features/home/home.html').replace(
+      '</body>',
+      '<div class="banner"><p class="banner-text">A</p></div></body>',
+    ),
+  })
+  const [info] = agent<{ name: string; copies: unknown[] }[]>('list_components').filter((c) => c.name === 'banner')
+  assert.equal(info.copies.length, 1)
+})
+
+test('counts a component request as done when a token the component uses changes', () => {
+  agent('create_component', {
+    name: 'alert',
+    scope: 'system',
+    html: '<b class="alert">!</b>',
+    css: '.alert { color: var(--color-primary); }\n',
+  })
+  const system = at('.system')
+  addComponentComment(system, { component: 'alert', comment: 'Darker' })
+  const done = () => !!componentComments(system).find((c) => c.component === 'alert')!.implemented
+  assert.equal(done(), false)
+  agent('update_token', { name: '--color-primary', value: '#111827' })
+  assert.equal(done(), true)
 })

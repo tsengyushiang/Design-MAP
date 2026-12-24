@@ -64,11 +64,14 @@ export function CommentCard({ act, comment, selected, missing, onShow }: Props) 
       </div>
       <p>{comment.comment}</p>
       <p className="muted">
-        {comment.whole
-          ? t('screens.onWhole')
-          : comment.elementText
-            ? t('screens.on', { text: shorten(comment.elementText) })
-            : t('screens.onElement')}
+        {/* The column lists every component's comments, so each says which one it is about. */}
+        {comment.component
+          ? [comment.component, comment.elementText && shorten(comment.elementText)].filter(Boolean).join(' · ')
+          : comment.whole
+            ? t('screens.onWhole')
+            : comment.elementText
+              ? t('screens.on', { text: shorten(comment.elementText) })
+              : t('screens.onElement')}
       </p>
       {missing && <p className="muted">{t('screens.notOnScreen')}</p>}
       {comment.selector && <p className="muted">{t('screens.inaccurate')}</p>}

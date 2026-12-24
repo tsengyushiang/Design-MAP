@@ -10,8 +10,6 @@ export interface Route {
 const MOVED: Record<string, string> = {
   tokens: 'tokens',
   terminology: 'terminology',
-  components: 'components',
-  changes: 'history',
 }
 
 /** The page named in the address: `#screens/...` or `#system/tokens`. */

@@ -7,7 +7,7 @@ import { deleteFile, importProject, updateFile, uploadAsset } from '../services/
 import { createProject, projectRoot } from '../services/project.ts'
 import { applySystem } from '../services/system.ts'
 import { current, deleteProject, listProjects, openProject } from '../services/workspace.ts'
-import { define, optional, summary, text } from './define.ts'
+import { define, optional, text } from './define.ts'
 
 const agent = { mcp: true }
 
@@ -25,16 +25,15 @@ export const projectActions = {
     agent,
   ),
   open_project: define('Open a project', { path: text }, ({ path }) => openProject(projectRoot(config.dataDir, path))),
-  delete_project: define('Delete a project and its history', { path: text }, ({ path }) => deleteProject(path)),
+  delete_project: define('Delete a project', { path: text }, ({ path }) => deleteProject(path)),
   import_project: define(
-    'Upload a project in one call: split HTML, CSS and JS files and the map ({start, interactions}), whose elements may be named by data-map-key. project creates or opens it; left out, the open one. New components under components/ join the design system. Returns warnings: fix them',
+    "Upload a project in one call: split HTML, CSS and JS files and the map ({start, interactions}), whose elements may be named by data-map-key. project creates or opens it; left out, the open one. New components, under project-components/<name>/, become the project's own. Returns warnings: fix them",
     {
       project: optional,
       files: z.array(z.object({ file: text, content: text })),
       map: z.union([z.string(), z.record(z.string(), z.unknown())]).optional(),
-      summary,
     },
-    (a, source) => importProject(source, a),
+    (a) => importProject(a),
     agent,
   ),
   list_files: define('List project files', {}, () => listFiles(current()), agent),
@@ -49,9 +48,9 @@ export const projectActions = {
     agent,
   ),
   update_file: define(
-    'Create or replace a text file (.html, .css, .js, .json, .md, .svg, .yaml). styles/base.css is shared by all projects; other design system files have their own tools. Returns warnings: fix them',
-    { file: text, content: text, summary },
-    (a, source) => updateFile(source, a.file, a.content, a.summary),
+    'Create or replace a text file (.html, .css, .js, .json, .md, .svg, .yaml). styles/base.css belongs to the design system: writing it changes the system, not this project; other design system files have their own tools. Returns warnings: fix them',
+    { file: text, content: text },
+    (a) => updateFile(a.file, a.content),
     agent,
   ),
   delete_file: define(
@@ -62,8 +61,8 @@ export const projectActions = {
   ),
   upload_asset: define(
     'Upload an image (into assets/) or a font, as base64. A font needs family and joins the design system',
-    { file: text, data: text, family: optional, summary },
-    (a, source) => uploadAsset(source, a.file, a.data, a.family, a.summary),
+    { file: text, data: text, family: optional },
+    (a) => uploadAsset(a.file, a.data, a.family),
     agent,
   ),
 }

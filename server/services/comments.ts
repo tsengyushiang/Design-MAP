@@ -4,13 +4,16 @@ import { STATES, STATUSES } from '../../shared/constants.ts'
 import type { Comment, CommentRef, Frozen, Interaction, Locator } from '../../shared/types.ts'
 import { AppError } from '../lib/errors.ts'
 import { readJson, writeJson } from '../lib/files.ts'
-import { attr, bodyElements, textOf } from '../lib/html.ts'
+import { attr, bodyElements, signature, textOf } from '../lib/html.ts'
 import { parsePage, readIndex, readPart } from './components.ts'
-import { listVersions } from './history.ts'
 import { describeElements, readMap } from './map.ts'
 import { screenNames, screenPath } from './screens.ts'
+import { readTokens } from './tokens.ts'
 
-/** Comments on screens are kept by the project, those on components by the design system. */
+/**
+ * Comments on screens and on the project's own components are kept by the project, those on the
+ * components of the design system by the design system. The first letter of the ID tells which.
+ */
 const file = (root: string) => path.join(root, '.map', 'comments.json')
 export const listComments = (root: string) =>
   // Earlier releases had more stages: under review before, and sent after.
@@ -21,6 +24,12 @@ const save = (root: string, comments: Comment[]) => writeJson(file(root), commen
 
 export const isComponentComment = (id: string) => id.startsWith('c')
 
+/** The values of the design tokens a component's style uses. */
+function tokensUsed(root: string, component: string): string {
+  const used = new Set([...readPart(root, component, 'css').matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1]))
+  return JSON.stringify(readTokens(root).flatMap((t) => (used.has(t.name) ? [[t.name, t.value]] : [])))
+}
+
 function find(comments: Comment[], id: string): Comment {
   const found = comments.find((c) => c.id === id)
   if (!found) throw new AppError('requestNotFound', { id })
@@ -30,7 +39,15 @@ function find(comments: Comment[], id: string): Comment {
 const nextId = (comments: Comment[], prefix: string) =>
   `${prefix}${Math.max(0, ...comments.map((c) => Number(c.id.slice(1)))) + 1}`
 
-const latestVersion = (root: string) => listVersions(root).at(-1)?.number ?? 1
+/** How the elements carrying a request's ID look, or an empty string when none does. */
+function markOf(root: string, screen: string, id: string): string {
+  const page = path.join(root, screenPath(screen))
+  if (!fs.existsSync(page)) return ''
+  return bodyElements(fs.readFileSync(page, 'utf8'))
+    .filter((el) => attr(el, 'data-map-rev') === id)
+    .map(signature)
+    .join('\n')
+}
 
 function checkState(state: string | undefined, known: readonly string[] = STATES): string {
   const states = (state || 'default').split(' ').filter(Boolean)
@@ -88,7 +105,8 @@ export function addComment(root: string, input: NewComment): Comment {
     ...(input.step && { step: input.step }),
     state: checkState(input.state),
     ...(input.frozen && { frozen: input.frozen }),
-    version: latestVersion(root),
+    // A mark left by an earlier request of the same ID must not count.
+    baseline: markOf(root, input.screen ?? '', nextId(comments, 'r')),
     viewport: input.viewport || '1440x900',
     comment: input.comment.trim(),
     status: 'open',
@@ -114,14 +132,14 @@ export interface NewComponentComment {
 }
 
 /** A request about a component, seen as one of its variants in one state. */
-export function addComponentComment(system: string, input: NewComponentComment): Comment {
+export function addComponentComment(system: string, input: NewComponentComment, prefix = 'c'): Comment {
   const source = readPart(system, input.component, 'html')
   if (!source) throw new AppError('componentNotFound', {}, 404)
   const parsed = parsePage(source, input.component)
   if (!input.comment?.trim()) throw new AppError('emptyComment')
   const comments = listComments(system)
   const comment: Comment = {
-    id: nextId(comments, 'c'),
+    id: nextId(comments, prefix),
     time: new Date().toISOString(),
     screen: '',
     elementId: input.elementId ?? '',
@@ -132,6 +150,7 @@ export function addComponentComment(system: string, input: NewComponentComment):
     elementText: (input.text ?? '').slice(0, 60),
     state: checkState(input.state, [...STATES, ...Object.keys(parsed.stateKeys)]),
     version: readIndex(system)[input.component]?.version ?? 1,
+    baseline: tokensUsed(system, input.component),
     viewport: input.viewport || '1440x900',
     comment: input.comment.trim(),
     status: 'open',
@@ -142,7 +161,7 @@ export function addComponentComment(system: string, input: NewComponentComment):
   return comment
 }
 
-export function updateComment(root: string, id: string, change: { comment?: string; status?: string }) {
+export function updateComment(root: string, id: string, change: { status?: string }) {
   const comments = listComments(root)
   const comment = find(comments, id)
   if (change.status !== undefined) {
@@ -153,15 +172,15 @@ export function updateComment(root: string, id: string, change: { comment?: stri
     if (change.status === 'resolved') comment.resolvedAt = new Date().toISOString()
     else delete comment.resolvedAt
   }
-  const text = change.comment?.trim()
-  const reworded = !!text && text !== comment.comment
-  if (text) comment.comment = text
-  // Reopening or rewording asks again: only work done from now on counts as handling it.
-  if (reworded || change.status === 'open') {
+  // Sending it again asks again: only work done from now on counts as carrying it out.
+  if (change.status === 'open') {
     delete comment.told
     comment.status = 'open'
     delete comment.resolvedAt
-    comment.version = comment.component ? (readIndex(root)[comment.component]?.version ?? 1) : latestVersion(root)
+    if (comment.component) {
+      comment.version = readIndex(root)[comment.component]?.version ?? 1
+      comment.baseline = tokensUsed(root, comment.component)
+    } else comment.baseline = markOf(root, comment.screen, comment.id)
   }
   save(root, comments)
   return comment
@@ -234,7 +253,6 @@ export function getPrompt(root: string | null, system: string, ids?: string[], p
   const all = [...project, ...shared]
   const chosen = ids?.length ? ids.map((id) => find(all, id)) : all.filter((c) => c.status === 'open')
   if (!chosen.length) throw new AppError('noOpenRequests')
-  const version = root ? latestVersion(root) : 0
   const onScreens = chosen.filter((c) => !c.component)
   const steps = root && onScreens.length ? describeElements(root, readMap(root)).interactions : []
 
@@ -242,12 +260,12 @@ export function getPrompt(root: string | null, system: string, ids?: string[], p
     const requests = onScreens.filter((c) => c.screen === screen).map((c) => request(c, steps))
     const guide = steps.filter((s) => s.from === screen).map((s) => `- ${stepText(s)}`)
     const flow = guide.length ? `\n\nSteps on this screen (from map.json):\n${guide.join('\n')}` : ''
-    return `Screen: ${screenPath(screen)} (version ${version})\n\n${requests.join('\n\n')}${flow}`
+    return `Screen: ${screenPath(screen)}\n\n${requests.join('\n\n')}${flow}`
   })
   for (const c of chosen.filter((c) => c.component)) {
     const at = [c.key && `data-map-key="${c.key}"`, c.selector && `selector "${c.selector}"`].filter(Boolean)
     blocks.push(
-      `Component: components/${c.component}/ (version ${c.version})\n\nRequest ${c.id} (viewport ${c.viewport})\nVariant: ${c.variant}, state: ${c.state}${at.length ? `\nElement: ${at.join(' ')}` : ''}${c.elementText ? ` ("${c.elementText}")` : ''}\nChange: ${c.comment}${(c.refs ?? []).map(placed).join('')}`,
+      `Component: ${isComponentComment(c.id) ? `components/${c.component}/ (of the design system` : `project-components/${c.component}/ (of this project`})\n\nRequest ${c.id} (viewport ${c.viewport})\nVariant: ${c.variant}, state: ${c.state}${at.length ? `\nElement: ${at.join(' ')}` : ''}${c.elementText ? ` ("${c.elementText}")` : ''}\nChange: ${c.comment}${(c.refs ?? []).map(placed).join('')}`,
     )
   }
 
@@ -259,7 +277,7 @@ export function getPrompt(root: string | null, system: string, ids?: string[], p
     let changed = false
     for (const c of list) {
       if (!fresh.some((f) => f.id === c.id)) continue
-      // Taken is done: reopening it asks again.
+      // Taken now: sending it again asks once more.
       c.status = 'resolved'
       c.resolvedAt = new Date().toISOString()
       changed = true
@@ -303,33 +321,27 @@ export function announce(root: string, system: string): number {
 
 /**
  * Says which requests the project shows as carried out: an element on their screen carries the
- * request ID, and got it in a save made after the request. The check of the save keeps a reused
- * ID from matching the mark of a deleted request.
+ * request ID and is not as it was when asked.
  */
 export function withImplemented(root: string, comments: Comment[]): Comment[] {
-  const versions = listVersions(root)
-  const marks = new Map<string, Set<string | undefined>>()
-  const marksOn = (screen: string) => {
-    let found = marks.get(screen)
-    if (!found) {
-      const page = path.join(root, screenPath(screen))
-      const source = fs.existsSync(page) ? fs.readFileSync(page, 'utf8') : ''
-      found = new Set(bodyElements(source).map((e) => attr(e, 'data-map-rev')))
-      marks.set(screen, found)
-    }
-    return found
-  }
-  return comments.map((c) =>
-    marksOn(c.screen).has(c.id) && versions.some((v) => v.number > c.version && v.requests.includes(c.id))
-      ? { ...c, implemented: true }
-      : c,
-  )
+  return comments.map((c) => {
+    const mark = markOf(root, c.screen, c.id)
+    return mark && mark !== c.baseline ? { ...c, implemented: true } : c
+  })
 }
 
-/** A component request counts as carried out once the component has a newer version. */
-export function componentComments(system: string): Comment[] {
-  const index = readIndex(system)
-  return listComments(system).map((c) =>
-    (index[c.component!]?.version ?? 0) > c.version ? { ...c, implemented: true } : c,
-  )
+/**
+ * A component request counts as carried out once the component has a newer version, or a design
+ * token it uses has another value.
+ */
+export function componentComments(root: string): Comment[] {
+  const index = readIndex(root)
+  return listComments(root)
+    .filter((c) => c.component)
+    .map((c) =>
+      (index[c.component!]?.version ?? 0) > (c.version ?? 0) ||
+      (c.baseline !== undefined && tokensUsed(root, c.component!) !== c.baseline)
+        ? { ...c, implemented: true }
+        : c,
+    )
 }

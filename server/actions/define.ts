@@ -20,10 +20,3 @@ export function define<S extends z.ZodRawShape>(
 
 export const text = z.string()
 export const optional = z.string().optional()
-/** For changes to the design system. */
-export const summary = z
-  .string()
-  .optional()
-  .describe(
-    "One sentence, in the user's language, saying what changes in the design system. Agents must give it when the design system changes",
-  )

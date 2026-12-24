@@ -14,6 +14,8 @@ interface Props {
   mode: Mode
   frozen: boolean
   config: object
+  /** The page can only be used and reloaded. */
+  viewOnly?: boolean
   /** Steps of the screen, and whether to frame their elements. */
   stepCount?: number
   marked?: boolean
@@ -57,22 +59,26 @@ export function Stage(props: Props) {
           </span>
         )}
         <div className="float-tools" role="toolbar">
-          <button
-            className={mode === 'comment' ? 'primary' : 'ghost'}
-            aria-pressed={mode === 'comment'}
-            title={t('screens.annotateKey')}
-            onClick={() => props.onMode(mode === 'comment' ? 'preview' : 'comment')}
-          >
-            ✎ {t('screens.commentMode')} (C)
-          </button>
-          <button
-            className={frozen ? 'primary' : 'ghost'}
-            aria-pressed={frozen}
-            title={t('screens.freezeKey')}
-            onClick={() => props.onFreeze(!frozen)}
-          >
-            ❄ {t('screens.freeze')} (F)
-          </button>
+          {!props.viewOnly && (
+            <>
+              <button
+                className={mode === 'comment' ? 'primary' : 'ghost'}
+                aria-pressed={mode === 'comment'}
+                title={t('screens.annotateKey')}
+                onClick={() => props.onMode(mode === 'comment' ? 'preview' : 'comment')}
+              >
+                ✎ {t('screens.commentMode')} (C)
+              </button>
+              <button
+                className={frozen ? 'primary' : 'ghost'}
+                aria-pressed={frozen}
+                title={t('screens.freezeKey')}
+                onClick={() => props.onFreeze(!frozen)}
+              >
+                ❄ {t('screens.freeze')} (F)
+              </button>
+            </>
+          )}
           {!!props.stepCount && (
             <button
               className={props.marked ? 'primary' : 'ghost'}

@@ -1,9 +1,8 @@
 import path from 'node:path'
 import { Router } from 'express'
 import { runAction } from '../actions/index.ts'
-import { config } from '../config.ts'
 import { requireTrusted } from '../middleware/security.ts'
-import { listVersions, versionRoot, zipFolder } from '../services/history.ts'
+import { zipFolder } from '../services/snapshot.ts'
 import { current, getState, subscribe } from '../services/workspace.ts'
 
 export const apiRouter = Router()
@@ -18,12 +17,8 @@ apiRouter.get('/events', (_req, res) => {
 })
 
 apiRouter.get('/download', (req, res) => {
-  const version = Number(req.query.version ?? 0)
-  const dir = version ? versionRoot(current(), version) : current()
-  res.attachment(`${path.basename(current())}-v${version || (listVersions(current()).at(-1)?.number ?? 1)}.zip`)
-  // A past version is downloaded with the components as they are now.
-  const system = version ? config.systemDir : ''
-  res.send(Buffer.from(zipFolder(dir, { clean: req.query.clean !== undefined, system })))
+  res.attachment(`${path.basename(current())}.zip`)
+  res.send(Buffer.from(zipFolder(current(), { clean: req.query.clean !== undefined })))
 })
 
 apiRouter.post('/:action', requireTrusted, (req, res) => {

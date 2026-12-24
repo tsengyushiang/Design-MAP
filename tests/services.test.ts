@@ -4,13 +4,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { unzipSync } from 'fflate'
-import { addComment, getPrompt, listComments, updateComment } from '../server/services/comments.ts'
+import { addComment, getPrompt, listComments, updateComment, withImplemented } from '../server/services/comments.ts'
 import { resolveInside } from '../server/lib/files.ts'
-import { commit, compare, listVersions, restore, versionSummaries, zipFolder } from '../server/services/history.ts'
+import { zipFolder } from '../server/services/snapshot.ts'
 import * as map from '../server/services/map.ts'
 import * as base from '../server/services/project.ts'
 import { defaultBase, defaultTokens } from '../server/services/templates.ts'
-import { diffLines } from '../server/lib/diff.ts'
 import * as screens from '../server/services/screens.ts'
 import { insert, mentioned, remove } from '../src/features/screens/placeholders.ts'
 import { parseTerms, readTerminology, saveTerminology } from '../server/services/terminology.ts'
@@ -48,7 +47,8 @@ test('adds stable, unique element IDs', () => {
   const first = home(root)
   project.ensureIds(root)
   assert.equal(home(root), first)
-  project.duplicateScreen(root, 'home', 'copy')
+  fs.cpSync(path.join(root, 'features/home'), path.join(root, 'features/copy'), { recursive: true })
+  fs.renameSync(path.join(root, 'features/copy/home.html'), path.join(root, 'features/copy/copy.html'))
   project.ensureIds(root)
   const all = [
     ...`${home(root)}${fs.readFileSync(path.join(root, 'features/copy/copy.html'), 'utf8')}`.matchAll(
@@ -95,7 +95,6 @@ test('tells the agent which element a request should look like', () => {
 
 test('counts a request as done once taken, until it is reopened', () => {
   const root = newProject()
-  commit(root, 'original')
   addComment(root, { screen: 'home', elementId: idOf(root, 'button'), comment: 'Rename it' })
   getPrompt(root, none)
   assert.equal(listComments(root)[0].status, 'resolved')
@@ -105,34 +104,22 @@ test('counts a request as done once taken, until it is reopened', () => {
   assert.match(getPrompt(root, none), /Request r1/)
 })
 
-test('records versions, compares and restores them', () => {
+test('counts a comment as carried out once its element is changed and marked', () => {
   const root = newProject()
-  commit(root, 'original')
-  assert.equal(commit(root, 'app'), null)
-  const id = idOf(root, 'button')
-  addComment(root, { screen: 'home', elementId: id, comment: 'Rename it' })
-  assert.match(getPrompt(root, none), /Request r1/)
-  assert.equal(listComments(root)[0].status, 'resolved')
+  addComment(root, { screen: 'home', elementId: idOf(root, 'button'), comment: 'Rename it' })
+  const done = () => !!withImplemented(root, listComments(root))[0].implemented
+  assert.equal(done(), false)
   write(root, home(root).replace('>Primary button<', ' data-map-rev="r1">Save<'))
-  commit(root, 'mcp')
-  assert.deepEqual(listVersions(root).at(-1)?.requests, ['r1'])
-  assert.deepEqual(versionSummaries(root).at(-1)?.files, ['features/home/home.html'])
-  // A version saved without the list of files gets it worked out.
-  const meta = path.join(root, '.map/versions/2/meta.json')
-  const legacy = { ...JSON.parse(fs.readFileSync(meta, 'utf8')), files: undefined }
-  fs.writeFileSync(meta, JSON.stringify(legacy))
-  assert.deepEqual(versionSummaries(root).at(-1)?.files, ['features/home/home.html'])
-  assert.deepEqual(
-    compare(root, 2).changed.map((c) => c.id),
-    [id],
-  )
-  restore(root, 1)
-  assert.match(home(root), /Primary button/)
+  assert.equal(done(), true)
+  // Asked again, only what changes from now on counts.
+  updateComment(root, 'r1', { status: 'open' })
+  assert.equal(done(), false)
+  write(root, home(root).replace('>Save<', '>Store<'))
+  assert.equal(done(), true)
 })
 
 test('zips without hidden folders and can strip MAP attributes', () => {
   const root = newProject()
-  commit(root, 'original')
   fs.writeFileSync(path.join(root, 'map.json'), '{}')
   const files = unzipSync(zipFolder(root, { clean: true }))
   // The usage guide is not part of what is delivered.
@@ -149,25 +136,8 @@ test('reads the terminology and refuses a broken one', () => {
   assert.deepEqual(parseTerms(readTerminology(root))[0].avoid, ['Create'])
 })
 
-test('shows the changed lines with a little context', () => {
-  const before = ['a', 'b', 'c', 'd', 'e'].join('\n')
-  const after = ['a', 'b', 'c', 'D', 'e'].join('\n')
-  assert.deepEqual(
-    diffLines(before, after, 1).map((l) => [l.type, l.text]),
-    [
-      ['gap', ''],
-      ['same', 'c'],
-      ['removed', 'd'],
-      ['added', 'D'],
-      ['same', 'e'],
-    ],
-  )
-  assert.deepEqual(diffLines(before, before), [])
-})
-
 test('copies a request again after it was taken', () => {
   const root = newProject()
-  commit(root, 'original')
   addComment(root, { screen: 'home', comment: 'Add a page' })
   getPrompt(root, none)
   assert.match(getPrompt(root, none, ['r1']), /About: the whole screen/)

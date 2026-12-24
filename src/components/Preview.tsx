@@ -28,8 +28,8 @@ interface Props {
   /** The page to show, inside the project or the design system. */
   path: string
   revision: number
-  /** A past version of the project, or the design system's own pages. */
-  version?: number | 'system'
+  /** The design system's own pages instead of the project's. */
+  version?: 'system'
   query?: string
   width?: string
   title?: string

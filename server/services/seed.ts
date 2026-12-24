@@ -3,7 +3,7 @@ import path from 'node:path'
 import { parseDocument } from 'yaml'
 import { listFiles, resolveInside, writeAtomic } from '../lib/files.ts'
 import { migrateSystem, rules, splitStyles } from './migrate.ts'
-import { commitSystem } from './system.ts'
+import { normalizeSystem } from './system.ts'
 import { defaultBase, defaultStyles, defaultTokens } from './templates.ts'
 import { parseTerms, readTerminology, TERMINOLOGY_FILE } from './terminology.ts'
 import { addFontEntry, addToken, readFonts, readTokens, readYaml, saveYaml, yamlFromCss } from './tokens.ts'
@@ -102,5 +102,5 @@ export function seedSystem(system: string, projects: string[]) {
 ${base && fs.existsSync(path.join(base, STYLES_FILE)) ? '' : defaultBase}`,
   )
   migrateSystem(system)
-  commitSystem(system, 'seed')
+  normalizeSystem(system)
 }

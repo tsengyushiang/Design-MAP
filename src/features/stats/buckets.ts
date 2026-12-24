@@ -1,4 +1,4 @@
-import type { ActivityCall } from '../../../shared/types.ts'
+import type { ActivityCall, ActivityFailure } from '../../../shared/types.ts'
 
 export type By = 'day' | 'hour'
 
@@ -45,4 +45,70 @@ export function ranked(names: string[]): Count[] {
   return [...found]
     .map(([name, count]) => ({ name, count }))
     .toSorted((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+}
+
+/** The bucket a call belongs to: the start of its local day, or its hour. */
+export const bucketOf = (time: string, by: By) => (by === 'hour' ? new Date(time).getHours() : dayOf(time))
+
+export interface Message {
+  id: string
+  time: string
+  prompt: string
+  replyingTo?: string
+  /** How many of the calls given are of this message. */
+  calls: number
+  /** Different files those calls changed. */
+  files: number
+}
+
+/** The messages the calls were made for, the most calls first; equals the newest first. */
+export function byMessage(calls: ActivityCall[]): Message[] {
+  const found = new Map<string, Omit<Message, 'files'> & { files: Set<string> }>()
+  for (const { message: id, time, prompt, replyingTo, files } of calls) {
+    let message = found.get(id)
+    if (!message) found.set(id, (message = { id, time, prompt, replyingTo, calls: 0, files: new Set() }))
+    message.calls++
+    files.forEach((file) => message.files.add(file))
+  }
+  return [...found.values()]
+    .map((m) => ({ ...m, files: m.files.size }))
+    .toSorted((a, b) => b.calls - a.calls || b.time.localeCompare(a.time))
+}
+
+/** A tool this project never called but others did. */
+export interface Elsewhere {
+  name: string
+  count: number
+  by: { project: string; count: number }[]
+}
+
+/** The tools not called here: those no project ever called, and those only others did. */
+export function uncalled(tools: string[], here: string[], others: Record<string, Record<string, number>>) {
+  const never: string[] = []
+  const elsewhere: Elsewhere[] = []
+  for (const name of tools.filter((tool) => !here.includes(tool)).toSorted()) {
+    const by = Object.entries(others)
+      .flatMap(([project, counts]) => (counts[name] ? [{ project, count: counts[name] }] : []))
+      .toSorted((a, b) => b.count - a.count || a.project.localeCompare(b.project))
+    if (by.length) elsewhere.push({ name, by, count: by.reduce((sum, p) => sum + p.count, 0) })
+    else never.push(name)
+  }
+  return { never, elsewhere }
+}
+
+export interface Failed extends ActivityFailure {
+  key: string
+  count: number
+}
+
+/** The same failure of one message once, with how often; the most first, equals the newest first. */
+export function failed(failures: ActivityFailure[]): Failed[] {
+  const found = new Map<string, Failed>()
+  for (const failure of failures) {
+    const key = JSON.stringify([failure.message, failure.tool, failure.target, failure.error])
+    const count = (found.get(key)?.count ?? 0) + 1
+    // The latest of them stands for all.
+    found.set(key, { ...failure, key, count })
+  }
+  return [...found.values()].toSorted((a, b) => b.count - a.count || b.time.localeCompare(a.time))
 }

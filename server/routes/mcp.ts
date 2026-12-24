@@ -22,12 +22,16 @@ update_brief as soon as something is decided or left open.
 Every call names its project. If the user did not say which project is meant, ask them; list_projects
 shows the names. Never guess.
 
-Changes to the design system apply at once, but a person saves them as a version. Give every such
-call a summary: one sentence, in the language of the user, saying what changed.
+A project has its own copy of the design system (tokens, terminology, base styles, components,
+fonts) and is built and checked against that copy. It can also make components of its own, for UI
+it uses often: that is where new components go. The tools that change the design system do not
+change any project. When the user asks for the latest design system in a project, call
+sync_design_system, and never otherwise. Nothing is kept of how files were: no change can be
+undone.
 
 Read README.md and terminology.yaml before changing files. To bring in existing HTML, analyse it,
 split it, add data-map-key and data-map-item, work out the steps, and upload everything with
-import_project. get_prompt gives the requests people made.
+import_project.
 
 ${RULES}`
 

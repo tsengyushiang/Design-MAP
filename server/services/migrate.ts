@@ -81,7 +81,7 @@ function variantsOf(name: string, css: string): DemoVariant[] {
 
 /** Creates a component that the system does not have yet. */
 export function addComponent(system: string, name: string, variants: DemoVariant[], parts: Parts) {
-  const file = (e: 'html' | 'css' | 'js') => path.join(system, componentFile(name, e))
+  const file = (e: 'html' | 'css' | 'js') => path.join(system, componentFile(system, name, e))
   if (fs.existsSync(file('html'))) return
   const description = parts.description ?? ''
   writeAtomic(
@@ -129,7 +129,7 @@ export function migrateSystem(system: string): boolean {
     splitStyles(system, css)
     // A component that came as a file has no styles of its own yet.
     for (const name of componentNames(system)) {
-      const own = path.join(system, componentFile(name, 'css'))
+      const own = path.join(system, componentFile(system, name, 'css'))
       const mine = rules(css).filter((r) => componentOf(firstClass(r) ?? '', new Set()) === name)
       if (!fs.existsSync(own) && mine.length) writeAtomic(own, `${mine.join('\n\n')}\n`)
     }

@@ -1,78 +1,80 @@
 import { z } from 'zod'
 import { config } from '../config.ts'
-import { AppError } from '../lib/errors.ts'
 import { checkProject, messages } from '../services/check.ts'
-import { listComponents } from '../services/components.ts'
 import * as library from '../services/library.ts'
-import { systemDiff, systemVersions } from '../services/system.ts'
+import { applySystem, contents, systemItems } from '../services/system.ts'
 import * as terminology from '../services/terminology.ts'
 import * as tokens from '../services/tokens.ts'
-import * as workspace from '../services/workspace.ts'
-import { changeSystem, current, isOpen, projectDirs } from '../services/workspace.ts'
-import { define, optional, summary, text } from './define.ts'
+import { changeSystem, current, isOpen } from '../services/workspace.ts'
+import { define, optional, text } from './define.ts'
 
-/** The design system, shared by all projects. Changes wait for a person to save them as a version. */
+/**
+ * The design system, and the copy of it each project has. A project takes a change of the system
+ * over when it is synced.
+ */
 const agent = { mcp: true }
-const number = z.coerce.number().int().positive()
 const system = () => config.systemDir
-const ALL = 'Shared by all projects.'
+const ALL = 'Changes the design system, not the copy a project has: that changes with sync_design_system.'
+const scope = optional.describe('"system" for the design system itself rather than the copy of the project')
+/** Where reading looks: the project's copy, unless there is none or the system is asked for. */
+const from = (asked?: string) => (asked === 'system' || !isOpen() ? system() : current())
 
 export const systemActions = {
   list_tokens: define(
-    `Design tokens. The description of a token says when to use it. ${ALL}`,
-    {},
-    () => tokens.readTokens(system()),
+    'Design tokens of the project. The description of a token says when to use it',
+    { scope },
+    (a) => tokens.readTokens(from(a.scope)),
     agent,
   ),
   add_token: define(
     `Add a token, such as --color-accent. ${ALL}`,
-    { name: text, value: text, description: optional, summary },
-    (a, source) => changeSystem(source, a.summary, (dir) => tokens.addToken(dir, a.name, a.value, a.description)),
+    { name: text, value: text, description: optional },
+    (a) => changeSystem((dir) => tokens.addToken(dir, a.name, a.value, a.description)),
     agent,
   ),
   update_token: define(
     `Change a token value, and its description if given. ${ALL}`,
-    { name: text, value: text, description: optional, summary },
-    (a, source) => changeSystem(source, a.summary, (dir) => tokens.writeToken(dir, a.name, a.value, a.description)),
+    { name: text, value: text, description: optional },
+    (a) => changeSystem((dir) => tokens.writeToken(dir, a.name, a.value, a.description)),
     agent,
   ),
   save_tokens: define(
     `Replace tokens.yaml. ${ALL}`,
-    { yaml: text, summary },
-    (a, source) => changeSystem(source, a.summary, (dir) => tokens.saveYaml(dir, a.yaml, [dir, ...projectDirs()])),
+    { yaml: text },
+    (a) => changeSystem((dir) => tokens.saveYaml(dir, a.yaml, [dir])),
     agent,
   ),
-  add_font: define('Upload a font', { family: text, filename: text, data: text }, (a, source) =>
-    changeSystem(source, undefined, (dir) => tokens.addFont(dir, a.family, a.filename, a.data)),
+  add_font: define('Upload a font', { family: text, filename: text, data: text }, (a) =>
+    changeSystem((dir) => tokens.addFont(dir, a.family, a.filename, a.data)),
   ),
 
   get_terminology: define(
-    `The words to use in screens, as YAML. ${ALL}`,
-    {},
-    () => terminology.readTerminology(system()),
+    'The words to use in screens, as YAML',
+    { scope },
+    (a) => terminology.readTerminology(from(a.scope)),
     agent,
   ),
   save_terminology: define(
     `Replace terminology.yaml. ${ALL}`,
-    { yaml: text, summary },
-    (a, source) => changeSystem(source, a.summary, (dir) => terminology.saveTerminology(dir, a.yaml)),
+    { yaml: text },
+    (a) => changeSystem((dir) => terminology.saveTerminology(dir, a.yaml)),
     agent,
   ),
 
   list_components: define(
-    'Components with their variants, states, usage notes, version and copies in the open project',
-    {},
-    () => listComponents(system(), isOpen() ? current() : null),
+    'Components of the project with their variants, states, usage notes, version and copies. from tells whether the design system gave it or the project made it',
+    { scope },
+    (a) => library.components(a.scope),
     agent,
   ),
   get_component: define(
-    `A component's demo page, CSS and JS. ${ALL}`,
-    { name: text },
-    (a) => library.getComponent(a.name),
+    "A component's demo page, CSS and JS",
+    { name: text, scope },
+    (a) => library.getComponent(a.name, a.scope),
     agent,
   ),
   create_component: define(
-    `Create a component: html is one element or a demo page with data-variant sections, plus css and js. Or give screen and elementId to make one from an element. ${ALL}`,
+    'Create a component of the project: html is one element or a demo page with data-variant sections, plus css and js. Or give screen and elementId to make one from an element. scope "system" adds it to the design system instead (html needed)',
     {
       name: text,
       html: optional,
@@ -81,9 +83,9 @@ export const systemActions = {
       description: optional,
       screen: optional,
       elementId: optional,
-      summary,
+      scope,
     },
-    (a, source) => library.createComponent(source, a),
+    (a) => library.createComponent(a),
     agent,
   ),
   insert_component: define(
@@ -93,18 +95,25 @@ export const systemActions = {
     agent,
   ),
   update_component: define(
-    `Change a component. Every page using it follows, IDs carried over by data-map-key. Parts left out stay. Returns warnings. ${ALL}`,
-    { name: text, html: optional, css: optional, js: optional, description: optional, summary },
-    ({ name, summary: said, ...parts }, source) => library.updateComponent(source, name, parts, said),
+    'Change a component, IDs carried over by data-map-key. Parts left out stay. One the project made changes with its pages. One from the design system is changed there and reaches the project with sync_design_system. Returns warnings',
+    { name: text, html: optional, css: optional, js: optional, description: optional },
+    ({ name, ...parts }) => library.updateComponent(name, parts),
+    agent,
+  ),
+
+  delete_component: define(
+    'Delete a component, when the user asks for it. One the project made has to be off its screens. One of the design system is deleted there; a project that uses it keeps it as its own at the next sync',
+    { name: text },
+    (a) => library.deleteComponent(a.name),
     agent,
   ),
 
   check_screens: define(
-    'Everything wrong with the open project: design system, keys, relative paths, missing files, steps and comments that point at nothing',
+    'Everything wrong with the open project: its copy of the design system, keys, relative paths, missing files, steps and comments that point at nothing',
     {},
     () =>
       Object.fromEntries(
-        Object.entries(checkProject(system(), current())).map(([name, problems]) => [
+        Object.entries(checkProject(current(), current())).map(([name, problems]) => [
           name,
           problems.map((p, i) => ({ ...p, message: messages(problems)[i] })),
         ]),
@@ -112,33 +121,20 @@ export const systemActions = {
     agent,
   ),
 
-  save_system_version: define('Save the changes to the design system as a version', { message: text }, (a) =>
-    workspace.saveSystemVersion(a.message),
-  ),
-  discard_system_changes: define('Go back to the last saved version of the design system', {}, () =>
-    workspace.discardSystemChanges(),
-  ),
-  list_system_versions: define('Versions of the design system', {}, () => systemVersions(system()), agent),
-  get_system_version: define(
-    'What changed in a version of the design system',
-    { number },
-    (a) => {
-      const found = systemVersions(system()).find((v) => v.number === a.number)
-      if (!found) throw new AppError('versionNotFound', {}, 404)
-      return found
+  sync_design_system: define(
+    'Give the project the design system as it is now: tokens, terminology, base styles, fonts and its components. The components the project made stay. Only when the user asks: it cannot be undone. Returns what changed and warnings: fix them',
+    {},
+    () => {
+      const root = current()
+      const before = contents(root)
+      const kept = applySystem(system(), root)
+      const problems = Object.values(checkProject(root, root)).flat()
+      return {
+        changed: systemItems(before, contents(root)),
+        keptOwnComponents: kept,
+        warnings: messages(problems),
+      }
     },
-    agent,
-  ),
-  get_system_diff: define(
-    'The changed lines of tokens.yaml, terminology.yaml, base.css and components in a version; 0 for what is not saved yet',
-    { number: z.coerce.number().int().nonnegative() },
-    (a) => systemDiff(system(), a.number),
-    agent,
-  ),
-  restore_system_version: define(
-    'Restore the design system to a version. All projects follow; a person saves it as a new version',
-    { number, summary },
-    (a, source) => workspace.restoreSystemVersion(source, a.number, a.summary),
     agent,
   ),
 }
