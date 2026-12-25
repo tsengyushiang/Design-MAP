@@ -9,9 +9,10 @@ export function ProjectSwitcher({ state, creating }: { state: State; creating: b
   const shown = creating ? '' : state.name
   return (
     <Menu
+      title={t('app.project')}
       label={
         <>
-          {t('app.project')}: <b>{shown || t('app.newProject')}</b> ▾
+          <b>{shown || t('app.newProject')}</b> ▾
         </>
       }
     >

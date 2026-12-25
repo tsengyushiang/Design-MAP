@@ -53,12 +53,8 @@ export function HandOff({ act, comments, project }: Props) {
         </p>
       )}
       <div className="row">
-        {waiting.length > 0 && (
-          <button className="ghost" onClick={copyPrompt}>
-            {t('handOff.copyPrompt')}
-          </button>
-        )}
-        <button className="ghost" title={t('handOff.loopHint')} onClick={() => copy(t('handOff.loop', { project }))}>
+        {waiting.length > 0 && <button onClick={copyPrompt}>{t('handOff.copyPrompt')}</button>}
+        <button title={t('handOff.loopHint')} onClick={() => copy(t('handOff.loop', { project }))}>
           {t('handOff.copyLoop')}
         </button>
       </div>

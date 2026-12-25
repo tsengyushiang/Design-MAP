@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next'
 import type { Comment } from '../../../shared/types.ts'
 import type { Act } from '../../api/types.ts'
-import { ICONS } from '../../components/icons.ts'
+import { Icon } from '../../components/Icon.tsx'
+import type { ICONS } from '../../components/icons.ts'
 import { shorten } from '../../components/text.ts'
 import { isSheet, NONE_OWN, sheetLabel } from '../components/route.ts'
 
@@ -22,15 +23,13 @@ export function CommentCard({ act, comment, selected, missing, onShow }: Props) 
 
   const button = (icon: keyof typeof ICONS, label: string, onClick: () => void) => (
     <button className="ghost icon" title={label} aria-label={label} onClick={onClick}>
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d={ICONS[icon]} />
-      </svg>
+      <Icon name={icon} />
     </button>
   )
 
   return (
     <article
-      className={`comment ${status}`}
+      className={`comment ${shown}`}
       aria-current={selected ? 'true' : undefined}
       onClick={(e) => {
         // Buttons do their own thing.
@@ -47,7 +46,9 @@ export function CommentCard({ act, comment, selected, missing, onShow }: Props) 
             </span>
           ))}
         {comment.step && <span className="chip">{t('guide.onStep')}</span>}
-        {comment.variant && !comment.component?.startsWith('~') && <span className="chip">{comment.variant}</span>}
+        {comment.variant && comment.variant !== 'default' && !comment.component?.startsWith('~') && (
+          <span className="chip">{comment.variant}</span>
+        )}
         <span className="actions">
           {button('show', t('screens.show'), () => onShow(comment))}
           {status === 'resolved' &&

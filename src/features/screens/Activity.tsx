@@ -4,6 +4,7 @@ import type { Comment } from '../../../shared/types.ts'
 import type { PageProps } from '../../api/types.ts'
 import { useActivity } from '../../api/useActivity.ts'
 import { Dialog } from '../../components/Dialog.tsx'
+import { Icon } from '../../components/Icon.tsx'
 import { useCallText } from './callText.ts'
 import { CommentCard } from './CommentCard.tsx'
 import { PromptEntry } from './PromptEntry.tsx'
@@ -21,6 +22,8 @@ interface Props extends Pick<PageProps, 'state' | 'act'> {
 }
 
 const short = { dateStyle: 'short', timeStyle: 'short' } as const
+/** The line about the last call is narrow: no year there. */
+const noYear = { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' } as const
 
 /** What an agent is doing now and what is still to do. The past opens in a window. */
 export function Activity({ state, act, comments, missing, screen, selected, onShow, children }: Props) {
@@ -52,28 +55,33 @@ export function Activity({ state, act, comments, missing, screen, selected, onSh
       .map((comment) => ({ time: comment.resolvedAt ?? comment.time ?? '', comment })),
   ].toSorted((a, b) => b.time.localeCompare(a.time))
 
+  const doing = call ? callText(call) : t('live.empty')
+  // A file is named without its folders here: the line is short. The whole text is its tooltip.
+  const file = call?.target?.includes('/') ? call.target : undefined
+  const brief = file ? doing.replace(file, file.slice(file.lastIndexOf('/') + 1)) : doing
+
   const ago = () => {
     if (!call) return ''
     if (seconds < 60) return t('live.seconds', { count: seconds })
     if (seconds < 3600) return t('live.minutes', { count: Math.floor(seconds / 60) })
-    return new Date(call.time).toLocaleString(i18n.language, short)
+    return new Date(call.time).toLocaleString(i18n.language, noYear)
   }
 
   return (
     <>
       <div className={busy ? 'live busy' : 'live'}>
         <span className="pulse" />
-        <span className="doing" role="status">
-          {call ? callText(call) : t('live.empty')}
+        <span className="doing" role="status" title={doing}>
+          {brief}
         </span>
         <span className="muted when">{ago()}</span>
         <button
-          className="ghost"
+          className="ghost icon"
           title={t('live.history')}
           aria-label={t('live.history')}
           onClick={() => setOpen(true)}
         >
-          🕘
+          <Icon name="clock" />
         </button>
       </div>
       <div className="aside-body">

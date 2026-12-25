@@ -55,7 +55,7 @@ main {
 }
 .screens {
   display: grid;
-  grid-template-columns: 248px 1fr 336px;
+  grid-template-columns: 248px minmax(0, 1fr) 336px;
 }
 /* The side panels are white, the work area between them slate. */
 nav,
@@ -66,6 +66,7 @@ aside,
   background: var(--ui-white);
 }
 nav {
+  padding-top: var(--ui-3);
   border-right: 1px solid var(--ui-slate-200);
 }
 aside {
@@ -115,6 +116,10 @@ aside label {
 .handoff textarea {
   width: 100%;
 }
+.handoff .row {
+  flex-wrap: wrap;
+  gap: var(--ui-2);
+}
 
 table {
   width: 100%;
@@ -151,6 +156,8 @@ td {
   flex: 1;
   width: 100%;
   min-height: 0;
+  flex-direction: column;
+  align-items: center;
 }
 iframe {
   flex: 1;
@@ -159,8 +166,8 @@ iframe {
   background: var(--ui-white);
 }
 .canvas > iframe {
-  flex: none;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   max-width: 100%;
 }
 .stage > iframe {
@@ -172,10 +179,6 @@ iframe {
   gap: var(--ui-1);
   align-items: center;
   margin: var(--ui-1) 0;
-}
-.group {
-  padding: var(--ui-2) 0;
-  border-top: 1px solid var(--ui-slate-200);
 }
 code {
   font: var(--ui-text-xs) var(--ui-mono);
@@ -302,29 +305,36 @@ button.step[aria-current] {
 }
 .device-bar button[aria-pressed='true'] {
   border-color: var(--ui-accent-600);
-  color: var(--ui-accent-600);
+  background: var(--ui-accent-100);
+  color: var(--ui-accent-800);
   font-weight: 700;
 }
 .device-bar button span {
   width: 100%;
   white-space: nowrap;
 }
-/* Over the preview, and over a modal too, so that it can always be reached. */
+/* Under the preview, so that it covers nothing and a modal cannot hide it. */
 .float-tools {
-  position: absolute;
-  bottom: var(--ui-4, 16px);
-  left: 50%;
+  position: relative;
   z-index: 3;
+  flex: none;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
-  gap: var(--ui-2);
-  transform: translateX(-50%);
+  gap: var(--ui-1) var(--ui-2);
+  width: fit-content;
+  max-width: calc(100% - 8px);
+  margin: 6px auto 0;
   padding: var(--ui-1) var(--ui-2);
   border: 1px solid var(--ui-slate-300);
-  border-radius: var(--ui-radius-full);
+  border-radius: 20px;
   background: var(--ui-white);
   box-shadow: var(--ui-shadow-lg);
   white-space: nowrap;
+}
+.float-tools .row {
+  margin: 0;
 }
 
 /* The usage guide under the screen. */
@@ -365,18 +375,31 @@ nav input[type='search'] {
   width: 100%;
   margin-top: var(--ui-3);
 }
+/* What the component shown is: one line, as much of it as fits. */
 .facts {
+  display: flex;
+  flex: none;
+  gap: var(--ui-3);
   width: 100%;
   margin: 0;
+  white-space: nowrap;
 }
-.facts dt {
-  font-weight: 600;
+.facts span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.facts dd {
-  margin: 0;
+.facts span:last-child {
+  flex: none;
+}
+.facts b + span:not(:last-child) {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .frozen-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-1);
   position: absolute;
   top: var(--ui-2);
   left: 50%;
@@ -417,14 +440,23 @@ nav input[type='search'] {
   list-style: none;
 }
 .guide li[aria-current] {
-  background: var(--ui-amber-50);
+  border-radius: var(--ui-radius);
+  background: var(--ui-accent-50);
 }
 .guide-row {
   display: flex;
   align-items: flex-start;
 }
+.guide-row > button:last-child {
+  flex: none;
+  min-width: 28px;
+  padding: 0;
+}
 .guide-action {
   flex: 1;
+  align-items: flex-start;
+  min-width: 0;
+  padding: var(--ui-1);
   justify-content: flex-start;
   height: auto;
   text-align: left;
@@ -443,7 +475,9 @@ nav input[type='search'] {
 /* What happened, beside the screen */
 .live {
   display: flex;
-  gap: var(--ui-2);
+  /* A long date goes below rather than leaving no room for what was done. */
+  flex-wrap: wrap;
+  gap: 6px;
   align-items: center;
   margin: 0;
   padding: var(--ui-2) var(--ui-3);
@@ -482,7 +516,7 @@ nav input[type='search'] {
   white-space: pre-wrap;
 }
 .live .doing {
-  flex: 1;
+  flex: 1 1 6em;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -490,9 +524,6 @@ nav input[type='search'] {
 }
 .live button {
   flex: none;
-}
-.live .when + button {
-  margin-left: var(--ui-1);
 }
 .dialog {
   width: min(640px, 92vw);
@@ -596,8 +627,8 @@ a.button.icon {
   padding: 0;
   justify-content: center;
 }
-button.icon svg,
-a.button.icon svg {
+svg.glyph {
+  flex: none;
   width: 16px;
   height: 16px;
   fill: none;
@@ -697,7 +728,14 @@ a.button.icon svg {
 }
 
 nav > .segmented {
-  margin: 0.75rem 0;
+  display: flex;
+  margin: 0 0 var(--ui-3);
+}
+/* Each on one line, also in the narrow list. */
+nav > .segmented button {
+  flex: 1 0 auto;
+  padding-inline: var(--ui-2);
+  white-space: nowrap;
 }
 
 .handoff .unnoticed {
@@ -707,17 +745,6 @@ nav > .segmented {
   background: #fffbeb;
   color: #92400e;
   font-size: var(--ui-text-sm);
-}
-
-.spec nav button {
-  justify-content: flex-start;
-  gap: var(--ui-1);
-  width: 100%;
-  text-align: left;
-}
-.spec nav button[aria-current] {
-  background: var(--ui-accent-50);
-  color: var(--ui-accent-800);
 }
 
 .count-tree,
@@ -772,13 +799,12 @@ nav > .segmented {
   cursor: pointer;
 }
 .folder > :not(summary) {
-  margin-left: var(--ui-3);
+  margin-left: var(--ui-2);
 }
-.spec nav {
-  padding-top: var(--ui-3);
-}
-
 /* The list of what a design consists of: headings, then rows of one height. */
+.library h3:first-child {
+  margin-top: 0;
+}
 .library h3 {
   margin: var(--ui-4) 0 var(--ui-1);
   padding: 0 var(--ui-2);
@@ -795,25 +821,64 @@ nav > .segmented {
   margin: 0;
   padding: 0 var(--ui-2);
 }
-.library li a,
-.library .group {
+/* The rows of the lists on the left, alike for screens, design and specification. */
+nav .screen > button,
+.spec nav button,
+.library li a {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: var(--ui-2);
+  width: 100%;
   min-height: 32px;
+  margin: 0;
   padding: 0 var(--ui-2);
+  border: 0;
   border-radius: var(--ui-radius);
+  background: transparent;
+  box-shadow: none;
   color: var(--ui-slate-900);
+  font-weight: 400;
+  text-align: left;
   text-decoration: none;
+  overflow-wrap: anywhere;
 }
+nav .screen > button:hover,
+.spec nav button:hover,
 .library li a:hover {
   background: var(--ui-slate-100);
 }
+nav .screen > button[aria-pressed='true'],
+.spec nav button[aria-current],
 .library li a[aria-current] {
   background: var(--ui-accent-50);
   color: var(--ui-accent-800);
   font-weight: 600;
+}
+nav .screen > button .badge,
+.spec nav button .badge,
+.library .badge {
+  margin-left: auto;
+}
+.spec nav button .chip {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.spec nav button .chip + .badge {
+  margin-left: 0;
+}
+/* The name over its variants is a label, not a row to choose. */
+.library li.with-variants {
+  margin: var(--ui-2) 0;
+}
+.library .component-name {
+  display: flex;
+  gap: var(--ui-2);
+  align-items: center;
+  padding: 0 var(--ui-2);
+  color: var(--ui-slate-500);
+  font-size: var(--ui-text-xs);
 }
 .library ul.variants {
   margin-left: var(--ui-3);
@@ -838,4 +903,68 @@ a.button.icon:hover {
 
 p.dock {
   padding-bottom: var(--ui-2);
+}
+
+/* The form of a new project, set apart like the sections around it. */
+.card form {
+  margin-top: var(--ui-4);
+}
+.card form > label {
+  font-weight: 600;
+}
+
+/* Narrower windows give the screen what the side columns can spare. */
+@media (max-width: 1100px) {
+  .screens {
+    grid-template-columns: 220px minmax(0, 1fr) 288px;
+  }
+}
+/* Narrower still, the right column goes under the screen. */
+@media (max-width: 900px) {
+  .screens {
+    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 40vh;
+  }
+  .screens > nav {
+    grid-row: 1 / span 2;
+  }
+  /* Wide and low: the history on the left, the comment box and what goes with it on the right. */
+  .screens > aside {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 260px;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    border-top: 1px solid var(--ui-slate-200);
+    border-left: 0;
+  }
+  aside > .live {
+    grid-area: 1 / 1;
+    border-right: 1px solid var(--ui-slate-200);
+  }
+  aside > .aside-body {
+    grid-column: 1;
+    grid-row: 2 / 4;
+    border-right: 1px solid var(--ui-slate-200);
+  }
+  aside > .dock {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    min-height: 0;
+    overflow: auto;
+    border-top: 0;
+  }
+  /* The way to the design system stays at the bottom, where a comment box is not offered. */
+  aside > p.dock {
+    align-self: end;
+  }
+  aside > .handoff {
+    grid-column: 2;
+    grid-row: 3;
+    max-height: none;
+  }
+  /* A page that takes no comments leaves the whole column to it. */
+  aside:not(:has(> .dock)) > .handoff {
+    grid-row: 1 / 4;
+    align-self: end;
+    border-top: 0;
+  }
 }

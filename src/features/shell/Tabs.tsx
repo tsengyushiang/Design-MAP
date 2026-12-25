@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import type { State } from '../../../shared/types.ts'
 import type { Act } from '../../api/types.ts'
 import { useFeedback } from '../../components/feedback.ts'
-import { ICONS } from '../../components/icons.ts'
+import { Icon } from '../../components/Icon.tsx'
 import { leaveProject } from './address.ts'
 import { AREAS, hrefOf } from './pages.ts'
 import type { Route } from './route.ts'
@@ -35,9 +35,7 @@ export function Tabs({ area, name, state, act }: Route & { state: State; act: Ac
         aria-label={t('app.share')}
         onClick={() => notify(t('app.shareSoon'))}
       >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d={ICONS.share} />
-        </svg>
+        <Icon name="share" />
       </button>
       <a
         className="button ghost icon"
@@ -46,9 +44,7 @@ export function Tabs({ area, name, state, act }: Route & { state: State; act: Ac
         href={state.dataDir ? `/api/download?project=${encodeURIComponent(state.name)}` : '/api/download'}
         download
       >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d={ICONS.download} />
-        </svg>
+        <Icon name="download" />
       </a>
       {/* Here, not in the list of projects: a slip while choosing one must not delete it. */}
       {state.dataDir && (
@@ -58,9 +54,7 @@ export function Tabs({ area, name, state, act }: Route & { state: State; act: Ac
           aria-label={t('app.deleteProject', { name: state.name })}
           onClick={() => void remove()}
         >
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d={ICONS.remove} />
-          </svg>
+          <Icon name="remove" />
         </button>
       )}
     </div>

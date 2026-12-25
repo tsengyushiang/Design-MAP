@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Icon } from '../../components/Icon.tsx'
 import { Preview, type PreviewMessage } from '../../components/Preview.tsx'
 import { DeviceBar } from './DeviceBar.tsx'
 import type { Mode } from './types.ts'
@@ -55,7 +56,7 @@ export function Stage(props: Props) {
         />
         {frozen && (
           <span className="chip frozen frozen-badge" role="status">
-            ❄ {t('screens.frozen')}
+            <Icon name="snowflake" /> {t('screens.frozen')}
           </span>
         )}
         <div className="float-tools" role="toolbar">
@@ -67,7 +68,7 @@ export function Stage(props: Props) {
                 title={t('screens.annotateKey')}
                 onClick={() => props.onMode(mode === 'comment' ? 'preview' : 'comment')}
               >
-                ✎ {t('screens.commentMode')} (C)
+                <Icon name="pencil" /> {t('screens.commentMode')}
               </button>
               <button
                 className={frozen ? 'primary' : 'ghost'}
@@ -75,7 +76,7 @@ export function Stage(props: Props) {
                 title={t('screens.freezeKey')}
                 onClick={() => props.onFreeze(!frozen)}
               >
-                ❄ {t('screens.freeze')} (F)
+                <Icon name="snowflake" /> {t('screens.freeze')}
               </button>
             </>
           )}
@@ -85,11 +86,11 @@ export function Stage(props: Props) {
               aria-pressed={props.marked}
               onClick={() => props.onMarked?.(!props.marked)}
             >
-              ◎ {t('screens.markSteps', { count: props.stepCount })}
+              <Icon name="target" /> {t('screens.markSteps', { count: props.stepCount })}
             </button>
           )}
           <button className="ghost" onClick={props.onReload}>
-            ↻ {t('screens.reload')}
+            <Icon name="reload" /> {t('screens.reload')}
           </button>
           {hiddenCount > 0 && (
             <label className="row">

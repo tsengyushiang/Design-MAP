@@ -202,7 +202,6 @@ export const zhHant: typeof en = {
     emptyOwn: '這個專案還沒有自己的元件。用註解請 agent 做。',
     wholeHint: '整頁的要求。按 C 可指定項目',
     empty: '還沒有元件。',
-    noDescription: '還沒有使用時機的說明。',
     from: { project: '專案自己的', system: '設計規範' },
     inSystem: '到設計規範修改 →',
     used_one: '這個專案用了 {{count}} 次',
@@ -234,7 +233,7 @@ export const zhHant: typeof en = {
   handOff: {
     unnoticed_one: '{{count}} 則註解還沒被抓取，請對 agent 說「幫我抓註解」。',
     unnoticed_other: '{{count}} 則註解還沒被抓取，請對 agent 說「幫我抓註解」。',
-    copyPrompt: '複製貼上',
+    copyPrompt: '複製註解',
     copyLoop: '複製自動檢查指令',
     loopHint: '貼到 Claude Code：開著時每 5 分鐘檢查一次送出的註解',
     loop: '/loop 5m 用 design-map MCP 的 get_prompt 檢查專案「{{project}}」，有送出的註解就全部做完',

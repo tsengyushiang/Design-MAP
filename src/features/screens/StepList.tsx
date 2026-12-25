@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { Icon } from '../../components/Icon.tsx'
 import type { Interaction } from '../../../shared/types.ts'
 import { shorten } from '../../components/text.ts'
 import { elementKind } from './types.ts'
@@ -24,7 +25,8 @@ export function useStepText() {
       ? t('screens.quoted', { text: shorten(step.elementText, 20) })
       : step.key || t(`element.${elementKind(step.elementTag ?? '')}`)
     return {
-      action: t(`trigger.${step.trigger}`, { name, key: step.keyName ?? '' }),
+      // Chinese puts no space beside 「」.
+      action: t(`trigger.${step.trigger}`, { name, key: step.keyName ?? '' }).replace(/ ?(「.*」) ?/, '$1'),
       expected: step.description || (step.type === 'navigate' ? t('guide.opens', { screen: step.to }) : ''),
     }
   }
@@ -54,7 +56,8 @@ export function StepList({ steps, screen, selected, unseen, comments, onSelect, 
               <span aria-hidden="true">{unseen.includes(step.id) ? '○' : '●'}</span> {words(step).action}
             </button>
             <button className="ghost" title={t('guide.comment')} onClick={() => onComment(step)}>
-              ✎{!!comments.get(step.id) && <span className="badge">{comments.get(step.id)}</span>}
+              <Icon name="pencil" />
+              {!!comments.get(step.id) && <span className="badge">{comments.get(step.id)}</span>}
             </button>
           </div>
           {step.broken && <p className="broken">⚠ {t('guide.broken')}</p>}

@@ -17,7 +17,6 @@ export function ScreenList({ state, active, onOpen, children }: Props) {
 
   return (
     <nav>
-      <h2>{t('tabs.screens')}</h2>
       <FolderTree items={state.map.screens} folderOf={(s) => s.group?.split('/') ?? []} keyOf={(s) => s.id}>
         {(s) => (
           <>

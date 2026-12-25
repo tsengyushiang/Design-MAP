@@ -123,7 +123,6 @@ export const en = {
     emptyOwn: 'No components of this project yet. Ask your agent in a comment.',
     wholeHint: 'A request about all of this. Press C to choose a part.',
     empty: 'No components yet.',
-    noDescription: 'No usage note yet.',
     from: { project: 'This project', system: 'Design system' },
     inSystem: 'Change it in the design system →',
     used_one: '{{count}} copy in this project',
@@ -156,7 +155,7 @@ export const en = {
   handOff: {
     unnoticed_one: '{{count}} comment not taken yet: ask your agent to “get the comments”.',
     unnoticed_other: '{{count}} comments not taken yet: ask your agent to “get the comments”.',
-    copyPrompt: 'Copy to paste',
+    copyPrompt: 'Copy comments',
     copyLoop: 'Copy auto-check command',
     loopHint: 'Paste into Claude Code: it looks for submitted comments every 5 minutes while it is open',
     loop: '/loop 5m Use the design-map MCP get_prompt on project "{{project}}" and do every submitted comment',

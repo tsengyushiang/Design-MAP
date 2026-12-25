@@ -65,8 +65,8 @@ export function ComponentTree({ components, group, name, variant, own, comments 
         {shown.map((c) =>
           // One way to look at it needs no list under its name.
           c.variants.length > 1 ? (
-            <li key={c.name}>
-              <span className="group">
+            <li key={c.name} className="with-variants">
+              <span className="component-name">
                 <span>{c.name}</span>
                 {!!comments.get(c.name) && <span className="badge">{comments.get(c.name)}</span>}
               </span>

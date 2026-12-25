@@ -28,7 +28,9 @@ what a click does, to place components or to edit an element: those are asked fo
 
 ## Screens page
 
-Three columns: where to look, the screen, and what happened.
+Three columns: where to look, the screen, and what happened. Narrower windows narrow the side
+columns, and under 900px the right one goes below the screen, with the comment box beside the history. The lists on the left of screens,
+design and specification look alike.
 
 - **Left:** the screens, in folders that fold when a screen names one (`<meta name="map:group"
   content="會員/訂單">`, written by agents); under the open one, its steps from `map.json`, in order, without numbers: a hollow mark and grey text for one that is
@@ -98,7 +100,8 @@ held, and "Show" does them again.
 
 The header shows the logo, not the name: a framed element with a comment pinned to its corner and a
 prompt inside (`src/features/shell/Logo.tsx`, also the tab icon). The browser tab is titled with the
-open project, or the design system, followed by the app name.
+open project, or the design system, followed by the app name. The project menu shows the name of
+the open one alone.
 
 The interface explains itself once and then stays out of the way: no title bar or standing
 instructions on a page. What a control does is its tooltip; an empty list says so in one line.
@@ -165,8 +168,10 @@ checked and downloaded with that copy, so a change to the system touches no proj
 - Preview only, no code view. It reloads when files change, not when a comment is added.
 - The preview runs the project's JavaScript. "Annotate" (C, Esc to stop) catches the events
   instead, so that a click selects an element and triggers nothing; the one under the pointer is
-  framed first. It sits with Freeze, Reload and "Show hidden blocks" in a floating toolbar.
-- Desktop, tablet and mobile are nested bars above the preview.
+  framed first. It sits with Freeze, Reload and "Show hidden blocks" in a floating toolbar under the
+  preview.
+- Desktop, tablet and mobile are nested bars above the preview, narrower for a narrower screen but
+  always readable, not to scale.
 - A download button (an icon at the right of the project tabs, between Share, which does nothing yet, and Delete) saves the project as a zip,
   without `map.json`.
 - No drag-and-drop canvas: screens are built by agents.
@@ -195,7 +200,8 @@ checked and downloaded with that copy, so a change to the system touches no proj
   **waiting** (等待抓取), **taken** (已抓取, as soon as an agent fetches it with `get_prompt` or its
   text is copied) and **implemented** (已實作: an element on its screen got the comment's
   `data-map-rev` and is not as it was when asked; for a component, the component has a newer version
-  or a design token its style uses has another value). One that is
+  or a design token its style uses has another value). Waiting is amber, taken blue and implemented
+  green, its card greyed. One that is
   not implemented stays beside the screen. A taken one can be sent again (再送一次). A card has icons to show, send again and delete (after a
   confirmation); a comment is not edited, but deleted and written anew. Agents have no
   tool to set a state.
@@ -256,7 +262,9 @@ checked and downloaded with that copy, so a change to the system touches no proj
   uses the modal component.
 - Design system › Components, and a project's Design tab, show a tree of components and variants (in a project, what it made and what the
   design system gave it are two tabs), and one variant
-  in its own frame, on a dotted background that tells the component from the page. It is annotated exactly like a screen: the same floating toolbar (Annotate,
+  in its own frame, on a dotted background that tells the component from the page. One line above it
+gives the name, when to use it and, in a project, how often it is used; its class names are the
+name's tooltip. It is annotated exactly like a screen: the same floating toolbar (Annotate,
   Freeze, Reload), width bars, shortcut keys and comment box, and the same right column: what agents
   are doing, the history window, the comments still to do, and the `/loop` command. There are no state buttons: a state is
   reached by using the component and freezing it. Each variant has its own link.

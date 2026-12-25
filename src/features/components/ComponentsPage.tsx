@@ -32,7 +32,6 @@ export function ComponentsPage({ state, act, revision, own = false }: PageProps 
 
   const components = own ? state.projectComponents : state.components
   const comments = own ? state.projectComponentComments : state.componentComments
-  // Without one asked for, a project starts with what it made itself.
   const found = components.find((c) => c.name === asked.name)
   // Without one asked for, a project starts with what it made itself.
   const group: Group = !own
@@ -116,19 +115,17 @@ export function ComponentsPage({ state, act, revision, own = false }: PageProps 
           revision={revision + marking.reload}
           config={marking.config(mine.filter((c) => c.variant === variant))}
           onMessage={marking.onMessage}
-        >
-          {component && (
-            <dl className="facts">
-              <dt>{component.name}</dt>
-              <dd>{component.description || t('components.noDescription')}</dd>
-              <dd className="muted">
-                {component.classes.map((c) => `.${c}`).join(' ')}
+          notice={
+            component && (
+              <p className="facts">
+                <b title={component.classes.map((c) => `.${c}`).join(' ')}>{component.name}</b>
+                {component.description && <span title={component.description}>{component.description}</span>}
                 {/* The design system belongs to no project, so there is nothing to count there. */}
-                {own && ` · ${t('components.used', { count: component.copies.length })}`}
-              </dd>
-            </dl>
-          )}
-        </Stage>
+                {own && <span className="muted">{t('components.used', { count: component.copies.length })}</span>}
+              </p>
+            )
+          }
+        />
       )}
       {/* The same column as beside a screen. A copy of a system component is not commented on here. */}
       <aside>

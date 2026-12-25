@@ -320,7 +320,7 @@ article > button,
 article > .button {
   margin-right: var(--ui-1);
 }
-article.resolved {
+article.implemented {
   background: var(--ui-slate-50);
   color: var(--ui-slate-500);
 }
@@ -354,11 +354,11 @@ article[aria-current] {
   background: var(--ui-amber-50);
   color: var(--ui-amber-800);
 }
-.chip.sent {
+.chip.resolved {
   background: var(--ui-blue-50);
   color: var(--ui-blue-800);
 }
-.chip.resolved {
+.chip.implemented {
   background: var(--ui-green-50);
   color: var(--ui-green-800);
 }
@@ -376,6 +376,11 @@ article[aria-current] {
 }
 .comment .badge {
   margin-left: 0;
+}
+/* In the lists it is a count, not the number that names a comment. */
+nav .badge {
+  background: var(--ui-accent-100);
+  color: var(--ui-accent-800);
 }
 
 /* Messages */
@@ -430,7 +435,7 @@ article[aria-current] {
 }
 .toast {
   position: fixed;
-  bottom: var(--ui-4);
+  bottom: 72px;
   left: 50%;
   z-index: 20;
   transform: translateX(-50%);

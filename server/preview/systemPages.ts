@@ -70,15 +70,21 @@ h2 { font-size: 14px; margin: 20px 0 0; }
 ul { margin: 0; padding: 0; list-style: none; }
 li { display: flex; gap: 24px; align-items: center; padding: 8px 0; border-bottom: 1px solid #e2e8f0; }
 p { margin: 0; color: #64748b; }
-.specimen { flex: none; width: 160px; overflow: hidden; }
+.specimen { flex: none; width: min(160px, 35%); overflow: hidden; }
+li > div { min-width: 0; overflow-wrap: anywhere; }
 .specimen i { display: block; width: 64px; height: 40px; }
-.color i { width: 160px; border: 1px solid #cbd5e1; border-radius: 8px; box-sizing: border-box; }
-.space i { max-width: 160px; height: 16px; background: #8b5cf6; }
+.color i { width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; box-sizing: border-box; }
+.space i { max-width: 100%; height: 16px; background: #8b5cf6; }
 .radius i { height: 48px; border: 2px solid #7c3aed; background: #f5f3ff; }
 .shadow { padding: 12px; }
 .shadow i { background: #fff; }
 table { width: 100%; border-collapse: collapse; margin-top: 16px; text-align: left; }
 th, td { padding: 8px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+.table-scroll { overflow-x: auto; }
+@media (max-width: 420px) {
+  li { flex-direction: column; gap: 4px; align-items: flex-start; }
+  .specimen { width: 100%; }
+}
 `
 
 const page = (lang: unknown, body: string) => `<!doctype html>
@@ -127,6 +133,6 @@ export function terminologyPage(terms: Term[], lang: unknown): string {
   )
   return page(
     lang,
-    `<table>\n<thead><tr>${head.map((h) => `<th>${escape(h)}</th>`).join('')}</tr></thead>\n<tbody>\n${rows.join('\n')}\n</tbody>\n</table>`,
+    `<div class="table-scroll">\n<table>\n<thead><tr>${head.map((h) => `<th>${escape(h)}</th>`).join('')}</tr></thead>\n<tbody>\n${rows.join('\n')}\n</tbody>\n</table>\n</div>`,
   )
 }
