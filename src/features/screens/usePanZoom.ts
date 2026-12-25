@@ -14,6 +14,8 @@ const BAR = 36
 
 /** Per project, where the person left the map. */
 const left = new Map<string | null, View>()
+/** The projects whose whole map was asked for, however small that is. */
+const all = new Set<string | null>()
 
 const between = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 
@@ -39,6 +41,7 @@ export function usePanZoom(project: string | null) {
       x: between(next.x, 80 - m.offsetWidth * next.zoom, b.clientWidth - 80),
       y: between(next.y, 80 - m.offsetHeight * next.zoom, b.clientHeight - 80),
     }
+    all.delete(project)
     latest.current = kept
     left.set(project, kept)
     setOwn(kept)
@@ -49,7 +52,7 @@ export function usePanZoom(project: string | null) {
     const [b, m] = [box.current!, map.current!]
     return between(Math.min(b.clientWidth / m.offsetWidth, (b.clientHeight - BAR) / m.offsetHeight), least, 1)
   }
-  const fit = () => setFitted({ zoom: fitting(READABLE), x: 0, y: BAR })
+  const fit = () => setFitted({ zoom: fitting(all.has(project) ? 0.25 : READABLE), x: 0, y: BAR })
 
   useEffect(() => {
     // Added by hand: the browser's own zoom can only be held back by a listener that is not passive.
@@ -112,7 +115,12 @@ export function usePanZoom(project: string | null) {
     fit,
     reveal,
     style: { transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` },
-    /** The whole of it in sight, however small that is. */
-    whole: () => move({ zoom: fitting(0.25), x: 0, y: BAR }),
+    /** The whole of it in sight, however small that is, also as the box changes size. */
+    whole: () => {
+      all.add(project)
+      left.delete(project)
+      setOwn(undefined)
+      fit()
+    },
   }
 }

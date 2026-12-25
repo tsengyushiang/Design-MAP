@@ -42,7 +42,8 @@ A project has its own copy of the design system (tokens, terminology, base style
 fonts) and is built and checked against that copy. It can also make components of its own, for UI
 it uses often: that is where new components go. The tools that change the design system do not
 change any project. When the user asks for the latest design system in a project, call
-sync_design_system, and never otherwise. Nothing is kept of how files were: no change can be
+sync_design_system, and never otherwise. Where this project alone is to differ in a token value, such
+as its own primary colour, use set_project_tokens. Nothing is kept of how files were: no change can be
 undone.
 
 Read terminology.yaml before changing files. A project's README.md starts with the rules below:

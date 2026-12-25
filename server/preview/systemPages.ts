@@ -31,6 +31,8 @@ const WORDS = {
     shadow: 'Shadows',
     other: 'Other',
     none: 'No description yet',
+    own: 'This project',
+    system: 'Design system',
     sample: 'Aa Bb 123',
     paragraph: 'Lines of text sit this far apart. Read two or three to judge.',
     term: 'Term',
@@ -50,6 +52,8 @@ const WORDS = {
     shadow: '陰影',
     other: '其他',
     none: '尚未填寫使用時機',
+    own: '本專案',
+    system: '設計系統',
     sample: '永和九年 Aa 123',
     paragraph: '每一行之間隔這麼遠。多讀兩三行才看得出來是否合適。',
     term: '項目',
@@ -70,6 +74,7 @@ h2 { font-size: 14px; margin: 20px 0 0; }
 ul { margin: 0; padding: 0; list-style: none; }
 li { display: flex; gap: 24px; align-items: center; padding: 8px 0; border-bottom: 1px solid #e2e8f0; }
 p { margin: 0; color: #64748b; }
+em { padding: 1px 6px; border-radius: 8px; background: #ede9fe; color: #5b21b6; font-size: 12px; font-style: normal; }
 .specimen { flex: none; width: min(160px, 35%); overflow: hidden; }
 li > div { min-width: 0; overflow-wrap: anywhere; }
 .specimen i { display: block; width: 64px; height: 40px; }
@@ -115,7 +120,12 @@ export function tokensPage(tokens: Token[], lang: unknown): string {
       const specimen = TEXT.includes(kind)
         ? `<span${style}>${escape(kind === 'line-height' ? say.paragraph : say.sample)}</span>`
         : `<i${style}></i>`
-      return `<li data-map-key="${escape(token.name)}"><span class="specimen ${kind}">${specimen}</span><div><b>${escape(token.name)}</b> <code>${escape(token.value)}</code><p>${escape(token.description ?? say.none)}</p></div></li>`
+      // A value of the project's own, with the design system's told when pointed at.
+      const own =
+        token.system === undefined
+          ? ''
+          : ` <em title="${escape(token.system && `${say.system}: ${token.system}`)}">${say.own}</em>`
+      return `<li data-map-key="${escape(token.name)}"><span class="specimen ${kind}">${specimen}</span><div><b>${escape(token.name)}</b> <code>${escape(token.value)}</code>${own}<p>${escape(token.description ?? say.none)}</p></div></li>`
     })
     return [`<h2>${say[kind as 'other']}</h2>\n<ul>\n${rows.join('\n')}\n</ul>`]
   })

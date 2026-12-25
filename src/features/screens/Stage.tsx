@@ -23,6 +23,10 @@ interface Props {
   stepCount?: number
   marked?: boolean
   onMarked?: (marked: boolean) => void
+  /** Copies of components on the screen, and whether to tag them. */
+  componentCount?: number
+  tagged?: boolean
+  onTagged?: (tagged: boolean) => void
   /** Elements of the screen that start hidden, and whether to show them. */
   hiddenCount?: number
   reveal?: boolean
@@ -90,6 +94,15 @@ export function Stage(props: Props) {
               onClick={() => props.onMarked?.(!props.marked)}
             >
               <Icon name="target" /> {t('screens.markSteps', { count: props.stepCount })}
+            </button>
+          )}
+          {!!props.componentCount && (
+            <button
+              className={props.tagged ? 'primary' : 'ghost'}
+              aria-pressed={props.tagged}
+              onClick={() => props.onTagged?.(!props.tagged)}
+            >
+              <Icon name="blocks" /> {t('screens.markComponents', { count: props.componentCount })}
             </button>
           )}
           <button className="ghost" onClick={props.onReload}>

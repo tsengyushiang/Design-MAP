@@ -6,7 +6,16 @@ import { migrateSystem, rules, splitStyles } from './migrate.ts'
 import { normalizeSystem } from './system.ts'
 import { defaultBase, defaultStyles, defaultTokens } from './templates.ts'
 import { parseTerms, readTerminology, TERMINOLOGY_FILE } from './terminology.ts'
-import { addFontEntry, addToken, readFonts, readTokens, readYaml, saveYaml, yamlFromCss } from './tokens.ts'
+import {
+  addFontEntry,
+  addToken,
+  readBaseTokens,
+  readFonts,
+  readTokens,
+  readYaml,
+  saveYaml,
+  yamlFromCss,
+} from './tokens.ts'
 
 const MARKER = 'styles/tokens.yaml'
 /** Projects of earlier releases carry one style sheet. */
@@ -40,7 +49,7 @@ function mergeStyles(system: string, project: string) {
 
 function mergeTokens(system: string, project: string) {
   const known = new Set(readTokens(system).map((t) => t.name))
-  for (const { name, value, description } of readTokens(project)) {
+  for (const { name, value, description } of readBaseTokens(project)) {
     if (!known.has(name)) attempt(name, () => addToken(system, name, value, description))
   }
   const fonts = new Set(readFonts(system).map(([family]) => family))

@@ -3,6 +3,8 @@ import type { STEP_TYPES, TRIGGERS } from './constants.ts'
 import type { ErrorCode, ErrorParams } from './errors.ts'
 
 export interface Token {
+  /** The design system's value, where a project has one of its own. Empty when the system has none. */
+  system?: string
   /** When to use it. */
   description?: string
   name: string
@@ -144,7 +146,7 @@ export interface ComponentInfo {
   /** In a project: whether it made the component itself or was given it. */
   from?: 'project' | 'system'
   /** Copies in the open project. */
-  copies: { screen: string; id: string; text: string }[]
+  copies: { screen: string; id: string; text: string; variant?: string }[]
 }
 
 /** One way a screen or the map is wrong. */
@@ -244,6 +246,8 @@ export interface ToolCall {
   comments?: string[]
   /** Set when the call was about the design system, with the files of it that changed. */
   system?: string[]
+  /** Why it failed. Such a call changed nothing, and is told only to the app. */
+  error?: string
   /** What a sync brought from the design system to the project. */
   synced?: SystemItem[]
 }

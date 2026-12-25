@@ -6,18 +6,19 @@ import {
   componentDir,
   componentFile,
   componentNames,
+  digestOf,
   INDEX_FILE,
   OWN_DIR,
   readPart,
   stampVersions,
 } from './components.ts'
+import { refreshReadme } from './readme.ts'
 import { dropHistory } from './snapshot.ts'
-import { projectFiles } from './templates.ts'
 import { migrateProject } from './migrate.ts'
-import { componentsOn, ensureReferences, linkable } from './pages.ts'
-import { screenNames, screenPath, syncScreens, writeIndex } from './screens.ts'
+import { componentsOn, demoDocument, demoNeeds, ensureReferences, isWholePage, linkable } from './pages.ts'
+import { languageOf, screenNames, screenPath, syncScreens, writeIndex } from './screens.ts'
 import { readTerminology, parseTerms, TERMINOLOGY_FILE } from './terminology.ts'
-import { readTokens } from './tokens.ts'
+import { CSS_FILE, readBaseTokens, writeCss } from './tokens.ts'
 
 /**
  * The design system: tokens, terminology, base styles, components and fonts. It is one folder. A project is given a copy when it is created and keeps it until it is
@@ -85,7 +86,8 @@ export function applySystem(system: string, project: string): string[] {
   const own = new Set(ownComponents(project))
   // The project numbers its components itself.
   const files = systemFiles(system).filter((f) => f !== INDEX_FILE && !own.has(componentOf(f) ?? ''))
-  for (const file of files) {
+  // The tokens style sheet of a project also holds its own values: made anew from the copy.
+  for (const file of files.filter((f) => f !== CSS_FILE)) {
     const next = fs.readFileSync(path.join(system, file))
     if (!read(path.join(project, file))?.equals(next)) writeAtomic(path.join(project, file), next)
   }
@@ -96,6 +98,7 @@ export function applySystem(system: string, project: string): string[] {
     const folder = path.join(project, path.dirname(file))
     if (path.basename(folder) !== 'components' && !fs.readdirSync(folder).length) fs.rmdirSync(folder)
   }
+  writeCss(project)
   normalizeSystem(project)
   syncScreens(project, project, previous)
   writeIndex(project)
@@ -109,9 +112,6 @@ export function applySystem(system: string, project: string): string[] {
 export function adoptProject(system: string, project: string): boolean {
   if (hasCopy(project)) return false
   applySystem(system, project)
-  // The rules a project was given still say that all projects share one design system.
-  const rules = path.join(project, 'README.md')
-  if (read(rules)?.toString('utf8').startsWith('# Rules for agents')) writeAtomic(rules, projectFiles['README.md'])
   return true
 }
 
@@ -120,18 +120,35 @@ export function updateProject(system: string, project: string) {
   dropHistory(project)
   migrateProject(project)
   adoptProject(system, project)
+  refreshReadme(project)
 }
 
-/** Links what each demo page needs and numbers the components that changed. */
-export function normalizeSystem(system: string) {
+/**
+ * Links what each demo page needs and numbers the components that changed. One written as its
+ * sections alone is made a whole page first; its number stays, as its copies are as they were.
+ * `more` names files to link to a demo page by the name of its component.
+ */
+export function normalizeSystem(system: string, more: Record<string, string[]> = {}) {
   const files = linkable(system)
+  const lang = languageOf(
+    system,
+    screenNames(system).map((id) => ({ id })),
+  )
+  const completed = new Map<string, string>()
   for (const name of componentNames(system)) {
     const file = path.join(system, componentFile(system, name, 'html'))
     const source = fs.readFileSync(file, 'utf8')
-    const next = ensureReferences(source, files, componentDir(system, name), name)
+    let page = source
+    let also = more[name] ?? []
+    if (!isWholePage(source)) {
+      completed.set(name, digestOf(system, name))
+      page = demoDocument(source, name, lang)
+      also = [...also, ...demoNeeds(page, system, files)]
+    }
+    const next = ensureReferences(page, files, componentDir(system, name), name, also)
     if (next !== source) writeAtomic(file, next)
   }
-  stampVersions(system)
+  stampVersions(system, completed)
 }
 
 /** What differs between two sets of named things. */
@@ -155,7 +172,7 @@ export function contents(dir: string): Contents {
     font: new Map<string, string>(),
     styles: new Map<string, string>(),
   }
-  for (const { name, value, description } of readTokens(dir)) {
+  for (const { name, value, description } of readBaseTokens(dir)) {
     found.token.set(name.slice(2), JSON.stringify([value, description]))
   }
   for (const term of parseTerms(readTerminology(dir))) found.term.set(term.key, JSON.stringify(term))

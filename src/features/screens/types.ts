@@ -22,23 +22,4 @@ export const WIDTHS = {
 export const widthOf = (viewport: string) =>
   Object.values(WIDTHS).find((s) => s.viewport === viewport)?.width ?? WIDTHS.desktop.width
 
-const KINDS: Record<string, 'button' | 'link' | 'heading' | 'input' | 'text' | 'image' | 'table'> = {
-  button: 'button',
-  a: 'link',
-  h1: 'heading',
-  h2: 'heading',
-  h3: 'heading',
-  input: 'input',
-  select: 'input',
-  textarea: 'input',
-  label: 'input',
-  p: 'text',
-  span: 'text',
-  img: 'image',
-  table: 'table',
-  th: 'table',
-  td: 'table',
-}
-
-/** A plain name for an HTML tag. */
-export const elementKind = (tag: string) => KINDS[tag] ?? 'area'
+export { elementKind } from '../../../shared/steps.ts'

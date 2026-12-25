@@ -29,7 +29,7 @@ export const projectActions = {
   open_project: define('Open a project', { path: text }, ({ path }) => openProject(projectRoot(config.dataDir, path))),
   delete_project: define('Delete a project', { path: text }, ({ path }) => deleteProject(path)),
   import_project: define(
-    "Upload a project in one call: split HTML, CSS and JS files and the map ({start, interactions}), whose elements may be named by data-map-key. project creates or opens it; left out, the open one. New components, under project-components/<name>/, become the project's own. Returns warnings: fix them",
+    "Upload a project in one call: split HTML, CSS and JS files and the map ({start, interactions}), whose elements may be named by data-map-key. project is created or opened. New components, under project-components/<name>/, become the project's own. Returns warnings: fix them",
     {
       project: optional,
       files: z.array(z.object({ file: text, content: text })),

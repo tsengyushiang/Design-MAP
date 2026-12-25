@@ -10,6 +10,8 @@ interface Props {
   onWriting: (writing: Writing) => void
   /** What the comment is about. Without it, the whole screen. */
   selected: Selection | null
+  /** The screen the typing started on, when another one is shown and the comment still goes there. */
+  from?: { title: string; onClear: () => void }
   /** It is a variant of a component that is shown, not a screen. */
   component?: boolean
   /** There is none to comment on yet: the request is for one to be made. */
@@ -55,6 +57,15 @@ export function Composer(props: Props) {
           <button type="button" className="ghost" aria-label={t('screens.clear')} onClick={onClear}>
             ✕
           </button>
+        </p>
+      ) : props.from ? (
+        <p className="row">
+          <span className="chip">
+            {props.from.title}
+            <button type="button" className="ghost" aria-label={t('screens.clear')} onClick={props.from.onClear}>
+              ✕
+            </button>
+          </span>
         </p>
       ) : null}
       <textarea

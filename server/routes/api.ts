@@ -4,9 +4,9 @@ import { runAction } from '../actions/index.ts'
 import { requireTrusted, requireTrustedFile } from '../middleware/security.ts'
 import { exportProject, restoreProject } from '../services/archive.ts'
 import { projectRoot } from '../services/project.ts'
-import { zipFolder } from '../services/snapshot.ts'
+import { zipFolder } from '../services/delivery.ts'
 import { config } from '../config.ts'
-import { listPrompts, systemRecords } from '../services/prompts.ts'
+import { listPrompts, systemRecords, withFailures } from '../services/prompts.ts'
 import { current, getState, isOpen, openProject, projectDirs, subscribe, viewing } from '../services/workspace.ts'
 
 export const apiRouter = Router()
@@ -21,7 +21,7 @@ apiRouter.get('/state', (req, res) => void res.json(scoped(header(req), getState
 apiRouter.get('/history', (req, res) => {
   if (req.query.system !== undefined)
     return void res.json(systemRecords([config.systemDir, ...projectDirs()]).slice(-100))
-  scoped(header(req), () => res.json(isOpen() ? listPrompts(current()).slice(-100) : []))
+  scoped(header(req), () => res.json(isOpen() ? withFailures(current(), listPrompts(current())).slice(-100) : []))
 })
 
 apiRouter.get('/events', (_req, res) => {
@@ -34,7 +34,7 @@ apiRouter.get('/events', (_req, res) => {
 apiRouter.get('/download', (req, res) => {
   scoped(req.query.project, () => {
     res.attachment(`${path.basename(current())}.zip`)
-    res.send(Buffer.from(zipFolder(current(), { clean: req.query.clean !== undefined })))
+    res.send(Buffer.from(zipFolder(current())))
   })
 })
 

@@ -281,6 +281,13 @@ button.step[aria-current] {
   display: grid;
   width: 100%;
   flex: none;
+  container-type: inline-size;
+}
+/* Too narrow for the words: the widths alone say which is which. */
+@container (max-width: 600px) {
+  .device-bar .word {
+    display: none;
+  }
 }
 .device-bar button {
   grid-area: 1 / 1;
@@ -309,7 +316,7 @@ button.step[aria-current] {
   color: var(--ui-accent-800);
   font-weight: 700;
 }
-.device-bar button span {
+.device-bar button > span {
   width: 100%;
   white-space: nowrap;
 }
@@ -483,6 +490,20 @@ nav input[type='search'] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.live .why,
+.call-failed {
+  color: #b91c1c;
+  overflow-wrap: anywhere;
+}
+.live .why {
+  display: -webkit-box;
+  flex-basis: 100%;
+  overflow: hidden;
+  margin: 0;
+  font-size: var(--ui-text-xs);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 .live button {
   flex: none;
@@ -913,6 +934,9 @@ p.dock {
     grid-template-columns: 200px minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) 40vh;
   }
+  .screens .stage > .canvas {
+    min-height: 160px;
+  }
   .screens > nav {
     grid-row: 1 / span 2;
   }
@@ -976,10 +1000,13 @@ a.button.primary:hover {
   background: var(--ui-accent-700);
 }
 
+.comment p.typed {
+  white-space: pre-wrap;
+}
 .said .request p {
   margin: 0;
 }
-.said .request p.folded {
+p.typed.folded {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
@@ -988,7 +1015,8 @@ a.button.primary:hover {
   mask-image: linear-gradient(to bottom, black 55%, transparent);
 }
 /* A quiet line at the foot of the box, not a button of its own. */
-.said .request button.more {
+.said .request button.more,
+.comment button.more {
   display: block;
   width: 100%;
   min-height: 0;
@@ -1004,18 +1032,58 @@ a.button.primary:hover {
   text-align: center;
   white-space: normal;
 }
-.said .request button.more::after {
+button.more::after {
   content: ' ▾';
 }
-.said .request button.more[aria-expanded='true']::after {
+button.more[aria-expanded='true']::after {
   content: ' ▴';
 }
-.said .request button.more:hover {
+.said .request button.more:hover,
+.comment button.more:hover {
   background: none;
   text-decoration: underline;
 }
 
 /* The whole project: folders as rows, arrows behind the cards. */
+.overview-frame {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+/* One compact line over the top left of the map, opposite the button that fits it. */
+.overview-live {
+  position: absolute;
+  top: var(--ui-1);
+  left: var(--ui-2);
+  z-index: 3;
+  /* Stops short of the button, and covers no more of the map than it has to. */
+  max-width: min(calc(100% - 100px), 30em);
+}
+.overview-live .live {
+  row-gap: 0;
+  padding: 2px var(--ui-1) 2px var(--ui-3);
+  border: 1px solid var(--ui-slate-300);
+  border-radius: 16px;
+  background: var(--ui-white);
+  box-shadow: var(--ui-shadow-lg);
+}
+.overview-live .live .doing {
+  flex: 0 1 auto;
+  max-width: 16em;
+}
+.overview-live .live .why {
+  display: block;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.overview-live .live button.icon {
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+}
 .overview {
   position: relative;
   min-width: 0;
@@ -1088,10 +1156,6 @@ a.button.primary:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   pointer-events: none;
-}
-.overview-step.before {
-  top: auto;
-  bottom: -10px;
 }
 .overview h3 {
   position: relative;

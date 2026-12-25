@@ -240,13 +240,22 @@ export const RULES = `Structure
 - index.html is the entry point. Each feature is a folder, features/<name>/, with <name>.html, and
   <name>.css and <name>.js when it needs them. Every page must work when double-clicked (file://):
   relative paths only, plain <script> (no type="module"), no fetch().
-- UI used by two or more features is a component, project-components/<name>/ with <name>.html (a demo page
-  that opens on its own), <name>.css and <name>.js. Every modal uses the modal component: content
+- UI used by two or more features, or repeated on one screen (posts, cards, list rows), is a component,
+  project-components/<name>/ with <name>.html (a demo page that opens on its own), <name>.css and
+  <name>.js. Put each copy on the page with insert_component; a list built by JavaScript clones it.
+- A repeated block is one component holding all that belongs to each item (a post: header, picture,
+  actions, comments). The fullest item is the default; each one lacking parts is a variant of the
+  same component (<section data-variant>), placed with data-map-variant.
+- Every modal uses the modal component: content
   for one feature goes inside the copy, its code in the feature folder.
 - styles/ holds the design tokens and base.css only. Tokens, base.css, terminology and the
   components the project was given are its copy of the design system: do not edit them here.
   The design system changes with its own tools, only when the user asks, and reaches this project
   with sync_design_system. New components are the project's own.
+- Pages load nothing from outside the platform (no CDN scripts, web fonts or remote images): put
+  files under assets/ and use relative paths.
+- A project can have its own token values (colours, fonts, sizes): set them with
+  set_project_tokens, never by giving the variables new values in CSS. A sync keeps them.
 - A demo page declares variants with <section data-variant="name" data-title="Title">. The element
   with data-component="<name>", or else the first one, is what pages copy. <meta name="description">
   says when to use it; <meta name="state:open" content="<data-map-key>"> names a state of its own and
@@ -286,6 +295,13 @@ Specification
 - A change to a screen is not finished until the pages that describe it say the same: do both in
   one go, without being asked. Write them in the language of the user.`
 
+/** Around the rules in a project's README: between them the platform keeps the rules current. */
+export const RULES_MARK = {
+  begin: '<!-- design-map: rules, kept current by the platform; what the project adds goes after the end mark -->',
+  end: '<!-- design-map: end of rules -->',
+}
+export const agentReadme = `# Rules for agents\n\n${RULES_MARK.begin}\n${RULES}\n${RULES_MARK.end}\n`
+
 /** Files of a new project. The design system is copied in next to them. */
 export const projectFiles: Record<string, string> = {
   'features/home/home.html': page(
@@ -315,7 +331,7 @@ export const projectFiles: Record<string, string> = {
 </body>
 </html>
 `,
-  'README.md': `# Rules for agents\n\n${RULES}\n`,
+  'README.md': agentReadme,
 }
 
 export const defaultTerminology = `# The words screens use. One entry per idea.

@@ -31,11 +31,17 @@ export function screenInAddress(): string | null {
   return match ? decodeURIComponent(match[1] ?? '') : null
 }
 
-/** Keeps the screen shown in the address, so that loading it again shows the same. */
-export function nameScreen(screen: string) {
-  if (screenInAddress() === null || screenInAddress() === screen) return
+/**
+ * Keeps the screen shown in the address, so that loading it again shows the same. A `visit`, from one
+ * screen to another, is a step that Back returns from.
+ */
+export function nameScreen(screen: string, visit = false) {
+  const named = screenInAddress()
+  if (named === null || named === screen) return
   const rest = screenHref(screen).slice(1)
-  history.replaceState(null, '', viewing ? projectHref(viewing, rest) : `#${rest}`)
+  const address = viewing ? projectHref(viewing, rest) : `#${rest}`
+  if (visit && named) history.pushState(null, '', address)
+  else history.replaceState(null, '', address)
 }
 
 export const projectHref = (name: string, rest = 'overview') => `#p/${encodeURIComponent(name)}/${rest}`

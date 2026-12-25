@@ -8,7 +8,7 @@ Mark up working HTML designs, align with your design system, and generate prompt
 
 | Area | Purpose |
 |---|---|
-| **Projects** (專案) | Overview (every screen and where its links lead), Screens (use them, mark what can be done, comment), Design (the tokens, terminology and components the project has, with how often it uses each component), Spec (the specification, to be read) and Statistics (charts of tool calls and files changed over time). Screens also shows what agents are doing, and every message typed to them with the pages it changed. |
+| **Projects** (專案) | Overview (every screen and where its links lead), Screens (use them, mark what can be done, comment), Design (the tokens, terminology and components the project has, with how often it uses each component), Spec (the specification, to be read) and Statistics (tool calls over time, and which tools were called and files changed most). Screens also shows what agents are doing, and every message typed to them with the pages it changed. |
 | **Design system** (設計規範) | Tokens, Terminology, Components (one variant at a time); projects take a copy. |
 
 ```
@@ -36,7 +36,8 @@ export a project to keep a copy. See [design.md](design.md#design-system).
 
 ## Run
 
-On Docker Desktop Kubernetes: `sh deploy.sh`, then open http://localhost.
+On Docker Desktop Kubernetes with the [ingress-nginx](https://kubernetes.github.io/ingress-nginx/deploy/)
+controller installed: `sh deploy.sh`, then open http://localhost.
 Nothing is installed on the host. Projects and the design system are kept in a volume of the
 cluster. There is no login, so use it only on a trusted network.
 
@@ -46,12 +47,17 @@ Connect an agent (Claude Code):
 claude mcp add --transport http design-map http://localhost/mcp
 ```
 
+A new project's start page shows the same command and a first request to copy, in three steps.
+
 ## Develop
 
-`sh scripts/check.sh` formats, lints, type-checks and tests inside a pod.
+`sh scripts/check.sh` formats, lints, type-checks and tests inside a pod. It needs the `design-map`
+namespace, so deploy first, and it leaves the pod `dev` for the next run
+(`kubectl -n design-map delete pod dev` removes it).
 
 ## Docs
 
 - [Architecture](docs/architecture.md)
 - [Design spec](design.md)
 - [Review spec](review.md)
+- [Feature and test checklist](docs/feature-checklist.md)

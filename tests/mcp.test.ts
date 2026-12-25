@@ -193,6 +193,33 @@ test('creates feature folders, uploads assets and deletes files', () => {
   assert.throws(() => agent('delete_file', { file: 'styles/tokens.css' }), { code: 'systemFile' })
 })
 
+test('keeps the token values of a project through a sync', () => {
+  const css = () => read('styles/tokens.css')
+  const system = () => fs.readFileSync(path.join(data, '.system', 'styles/tokens.css'), 'utf8')
+  const before = system()
+  agent('set_project_tokens', { values: [{ name: '--color-primary', value: '#123456' }] })
+  assert.match(css(), /--color-primary: #123456;/)
+  assert.equal(system(), before)
+  const tokens = agent<{ name: string; value: string; system?: string }[]>('list_tokens')
+  assert.ok(tokens.find((t) => t.name === '--color-primary')?.system)
+  const synced = agent<{ changed: unknown[] }>('sync_design_system')
+  assert.deepEqual(synced.changed, [])
+  assert.match(css(), /--color-primary: #123456;/)
+
+  const own = ':root { --color-primary: red; --mine: 1px }\n'
+  assert.throws(() => agent('update_file', { file: 'features/users/own.css', content: own }), /set_project_tokens/)
+  agent('update_file', { file: 'features/users/own.css', content: '.a { --color-primary: red }\n' })
+  // One written before the rule stays, and is told of.
+  fs.writeFileSync(path.join(data, 'shop', 'features/users/own.css'), own)
+  agent('read_file', { file: 'features/users/own.css' })
+  agent('update_file', { file: 'features/users/own.css', content: `${own}.b {}\n` })
+  assert.match(JSON.stringify(agent('check_screens')), /"code":"rootToken"/)
+  agent('delete_file', { file: 'features/users/own.css' })
+
+  agent('set_project_tokens', { remove: ['--color-primary'] })
+  assert.equal(css(), before)
+})
+
 test('creates components and lets every copy follow, by key', () => {
   const dialog = (buttons: string) => `<div class="choice"><h2 data-map-prop="title">Sure?</h2>${buttons}</div>`
   const save = '<button type="button" data-map-key="save">Save</button>'
@@ -242,6 +269,8 @@ test('creates components and lets every copy follow, by key', () => {
   assert.deepEqual(info.states, ['default', 'hover'])
   assert.equal(info.description, 'Asks to confirm')
   assert.equal(info.copies.length, 2)
+  // What the app tags a copy on its screen by.
+  assert.ok(info.copies.every((c) => c.id && c.screen && 'variant' in c))
   assert.match(agent<{ js: string }>('get_component', { name: 'choice' }).js, /none/)
   assert.match(read('project-components/choice/choice.js'), /none/)
 })
@@ -751,6 +780,22 @@ test('moves a whole project in one file, records and all', () => {
   assert.throws(() => restoreProject(at('bad'), escaping), /outside the project/)
   assert.throws(() => restoreProject(at('bad'), new Uint8Array([1, 2, 3])), /not a project file/)
   assert.equal(fs.existsSync(at('bad')), false)
+})
+
+test('takes the comments on the design system along, once', () => {
+  const system = path.join(data, '.system', '.map', 'comments.json')
+  const all = () => JSON.parse(fs.readFileSync(system, 'utf8')) as Comment[]
+  const made = comment({ component: 'button', comment: 'Rounder, kept in the file' })
+  const archive = exportProject(path.join(data, 'kept'))
+  fs.writeFileSync(system, JSON.stringify(all().filter((c) => c.id !== made.id)))
+  restoreProject(path.join(data, 'sys-one'), archive)
+  restoreProject(path.join(data, 'sys-two'), archive)
+  assert.equal(all().filter((c) => c.comment === made.comment).length, 1)
+  assert.equal(fs.existsSync(path.join(data, 'sys-one', '.map', 'system.json')), false)
+  // A component the system lacks comes along with its comment.
+  fs.rmSync(path.join(data, '.system', 'components', 'button'), { recursive: true })
+  restoreProject(path.join(data, 'sys-three'), archive)
+  assert.ok(fs.existsSync(path.join(data, '.system', 'components', 'button', 'button.html')))
 })
 
 test('records the message of a turn and edits parts of a file, all or nothing', () => {

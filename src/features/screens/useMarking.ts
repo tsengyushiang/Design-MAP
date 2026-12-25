@@ -46,7 +46,8 @@ export function useMarking({ draftKey, place, revision, onPick, off }: Options) 
   // It stays while other elements and screens are visited.
   const [draft, setDraft] = useDraft(draftKey, '')
   const writing: Writing = draft ? JSON.parse(draft.text) : NOTHING
-  const setWriting = (next: Writing) => setDraft(next.text ? { text: JSON.stringify(next), base: '' } : null)
+  const setWriting = (next: Writing) =>
+    setDraft(next.text ? { text: JSON.stringify({ ...next, on: next.on ?? writing.on ?? place }), base: '' } : null)
 
   /** Forgets what was held: a page that loads again is not frozen. */
   const thaw = useCallback(() => {

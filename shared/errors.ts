@@ -64,13 +64,20 @@ const messages = {
   fontNameNeeded: 'Enter a font name',
   fontExists: 'That font already exists',
   systemFile:
-    "{{file}} is the design system's and cannot be edited here. save_tokens, save_terminology, create_component and update_component change the shared design system, not this project alone: use them only if the user asks for that, then sync_design_system",
+    "{{file}} is the design system's and cannot be edited here. save_tokens, save_terminology, create_component and update_component change the shared design system, not this project alone: use them only if the user asks for that, then sync_design_system. For token values of this project alone use set_project_tokens",
   screenStyleTag: 'A screen cannot have its own <style>. Put the rules in the CSS file of the feature',
   screenStyleAttribute: 'A screen cannot style an element itself (a style attribute on <{{tag}}>). Use a class',
   screenAvoidedWord: 'The terminology says to avoid "{{word}}". Use "{{use}}"',
   avoidedWord: '{{file}}: the terminology says to avoid "{{word}}". Use "{{use}}"',
   screenComponent:
     'A copy of the component "{{name}}" differs from the design system. Use insert_component or update_component',
+  rootToken:
+    '{{file}} gives {{names}} new values in :root. A project has its own token values: remove them from the CSS and set them with set_project_tokens',
+  externalResource:
+    '{{file}}: "{{path}}" is outside the platform and does not load. Put the file under assets/ and use a relative path',
+  projectTokensFile: '{{file}} is written by set_project_tokens: use that',
+  repeatedBlock:
+    '"{{block}}" is written out {{count}} times. Make it one component with all that belongs to each item (create_component, with its styles): the fullest one is the default, each one lacking parts a <section data-variant> of it. Then place them with insert_component (with variant for those), or write each with the outermost class of the component',
   missingKey: '{{file}}: <{{tag}}> "{{text}}" has no data-map-key',
   replyNeeded: 'Pass in "replyingTo" what you had said that the message answers, or "" if nothing',
   promptNeeded:

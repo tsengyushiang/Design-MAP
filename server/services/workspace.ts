@@ -12,13 +12,22 @@ import { avoidedWords } from './check.ts'
 import { checkScreen, systemRules } from './compliance.ts'
 import { isSeeded, seedSystem } from './seed.ts'
 import { migrateProject, migrateSystem } from './migrate.ts'
+import { refreshReadme } from './readme.ts'
 import { adoptProject, normalizeSystem, ownComponents, unsynced, updateProject } from './system.ts'
 import { describeElements, readMap } from './map.ts'
 import { assertProject, isProject, projectRoot } from './project.ts'
 import { hiddenElements, screenNames, screenPath, syncScreens, writeIndex } from './screens.ts'
 import { parseTerms, readTerminology } from './terminology.ts'
 import { readTokens } from './tokens.ts'
-import { lastChanged, lastFailure, lastSystemFailure, listPrompts, renamesIn, systemRecords } from './prompts.ts'
+import {
+  lastChanged,
+  lastFailure,
+  lastSystemFailure,
+  listPrompts,
+  renamesIn,
+  systemRecords,
+  withFailures,
+} from './prompts.ts'
 
 /** The project that is open. One at a time, shared by the app and agents. */
 let root: string | null = null
@@ -85,6 +94,7 @@ export function sync() {
   syncScreens(project, project)
   writeIndex(project)
   adoptProject(config.systemDir, project)
+  refreshReadme(project)
 }
 
 /**
@@ -274,7 +284,9 @@ export function getState(): State {
     changed: lastChanged(records),
     ...screensInSpec(root),
     renames: renamesIn(records),
-    prompts: records.slice(-100).map((record, i, all) => (i < all.length - RECENT ? { ...record, calls: [] } : record)),
+    prompts: withFailures(root, records)
+      .slice(-100)
+      .map((record, i, all) => (i < all.length - RECENT ? { ...record, calls: [] } : record)),
     failedAt: lastFailure(root)?.time ?? '',
     failure: lastFailure(root) ?? null,
   }

@@ -5,9 +5,10 @@ import { errorMessage } from '../../shared/errors.ts'
 import { listFiles, readJson } from '../lib/files.ts'
 import { allElements, attr, bodyElements, isInteractive, itemOf, textOf, type Element } from '../lib/html.ts'
 import { componentNames, parsePage, readPart, templateOf, componentDir, componentFile } from './components.ts'
-import { avoidedOn, checkScreen, systemRules } from './compliance.ts'
+import { avoidedOn, checkScreen, systemRules, repeatedBlocks, componentClasses } from './compliance.ts'
 import { readMap, stepProblems } from './map.ts'
 import { screenNames, screenPath } from './screens.ts'
+import { rootTokens } from './tokens.ts'
 import { isScreenPath, isSpecFile, pageOf, SPEC_DIR, specFiles, undescribed } from './spec.ts'
 
 /** Problems an agent should fix. They never stop a write. */
@@ -59,6 +60,10 @@ function referenceProblems(root: string, file: string, source: string): Problem[
       problems.push({ code: 'needsServer', params: { file, what: 'type="module"' } })
     }
     const value = attr(el, 'src') ?? (['a', 'link'].includes(el.tagName) ? attr(el, 'href') : undefined)
+    // A link may lead out; what a page is made of has to be here.
+    if (value && el.tagName !== 'a' && OUTSIDE.test(value)) {
+      problems.push({ code: 'externalResource', params: { file, path: value } })
+    }
     if (!value || /^(#|[a-z][a-z0-9+.-]*:)/i.test(value)) continue
     if (value.startsWith('/')) {
       problems.push({ code: 'absolutePath', params: { file, path: value } })
@@ -90,7 +95,23 @@ export function fileProblems(root: string, file: string): Problem[] {
   const source = read(root, file)
   if (isSpecFile(file)) return file.endsWith('.html') ? referenceProblems(root, file, source) : []
   if (file.endsWith('.html')) return [...keyProblems(file, source), ...referenceProblems(root, file, source)]
+  if (file.endsWith('.css')) return [...tokenProblems(root, file, source), ...styleProblems(file, source)]
   return file.endsWith('.js') ? scriptProblems(file, source) : []
+}
+
+const OUTSIDE = /^(https?:)?\/\//i
+
+/** Images, fonts and style sheets a style sheet takes from elsewhere. */
+function styleProblems(file: string, source: string): Problem[] {
+  const found = source.matchAll(/(?:url\(\s*["']?|@import\s+["'])((?:https?:)?\/\/[^"')\s]+)/gi)
+  return [...found].map(([, path]) => ({ code: 'externalResource', params: { file, path } }))
+}
+
+/** Tokens a style sheet of the project's own gives new values, which its token values are for. */
+function tokenProblems(root: string, file: string, source: string): Problem[] {
+  if (!/^(features|project-components)\//.test(file)) return []
+  const names = rootTokens(root, source)
+  return names.length ? [{ code: 'rootToken', params: { file, names: names.join(', ') } }] : []
 }
 
 /** The keys a file declares, in markup or in the markup its script builds. */
@@ -175,7 +196,7 @@ export function checkProject(system: string, root: string): Record<string, Probl
   const steps = stepProblems(root, map)
   const refs = references(root)
   const found: [string, Problem[]][] = screenNames(root).map((name) => {
-    const own = listFiles(root, `features/${name}`).filter((f) => /\.(html|js)$/.test(f))
+    const own = listFiles(root, `features/${name}`).filter((f) => /\.(html|js|css)$/.test(f))
     return [
       name,
       [
@@ -185,6 +206,10 @@ export function checkProject(system: string, root: string): Record<string, Probl
             ? { code: 'avoidedWord' as const, params: { file: screenPath(name), ...p.params } }
             : p,
         ),
+        ...repeatedBlocks(read(root, screenPath(name)), componentClasses(rules)).map((found) => ({
+          code: 'repeatedBlock' as const,
+          params: found,
+        })),
         ...own.flatMap((f) => fileProblems(root, f)),
         ...map.interactions.filter((i) => i.from === name).flatMap((i) => steps.get(i.id) ?? []),
         ...missingSteps(root, name, map.interactions),
@@ -208,7 +233,7 @@ export function checkProject(system: string, root: string): Record<string, Probl
     ],
   ])
   for (const name of componentNames(root)) {
-    const files = [componentFile(root, name, 'html'), componentFile(root, name, 'js')]
+    const files = [componentFile(root, name, 'html'), componentFile(root, name, 'js'), componentFile(root, name, 'css')]
     found.push([componentDir(root, name), files.flatMap((f) => fileProblems(root, f))])
   }
   found.push([
@@ -233,7 +258,7 @@ export function checkProject(system: string, root: string): Record<string, Probl
 
 /** Problems of one component: its files, and keys two elements of a variant share. */
 export function componentProblems(system: string, name: string): Problem[] {
-  return ['html', 'js'].flatMap((e) => fileProblems(system, `${componentDir(system, name)}/${name}.${e}`))
+  return ['html', 'js', 'css'].flatMap((e) => fileProblems(system, `${componentDir(system, name)}/${name}.${e}`))
 }
 
 export const templateKeys = (system: string, name: string) => {

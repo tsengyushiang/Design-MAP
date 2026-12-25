@@ -30,6 +30,45 @@ export function linkable(project: string) {
 
 export type Linkable = ReturnType<typeof linkable>
 
+/** Whether a file is written as a page, and not only as the sections of a demo page. */
+export const isWholePage = (source: string) => /<(!doctype|html|head|body)\b/i.test(source)
+
+/** A demo page around sections written by themselves, for the links to be added to. */
+export function demoDocument(source: string, name: string, lang: string): string {
+  const metas = source.match(/<meta\b[^>]*>/gi) ?? []
+  const body = metas.reduce((left, meta) => left.replace(meta, ''), source).trim()
+  const head = [
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    ...metas,
+  ]
+  return `<!doctype html>\n<html lang="${lang}">\n<head>\n  ${head.join('\n  ')}\n  <title>${name}</title>\n</head>\n<body>\n${body}\n</body>\n</html>\n`
+}
+
+/**
+ * The files of the components a demo page needs beyond those its classes tell of: named by
+ * data-component, or whose style or script looks for a data- attribute of the page, as one that
+ * draws icons does.
+ */
+export function demoNeeds(source: string, project: string, { components }: Linkable): string[] {
+  const attrs = bodyElements(source).flatMap((el) => el.attrs)
+  const named = new Set(attrs.filter((a) => a.name === 'data-component').map((a) => a.value))
+  const data = attrs
+    .map((a) => a.name)
+    .filter((a) => a.startsWith('data-') && !/^data-(map-|component$|variant$|title$)/.test(a))
+  const read = (file: string) => {
+    const full = path.join(project, file)
+    return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : ''
+  }
+  return components
+    .filter((c) => {
+      if (named.has(c.name)) return true
+      const code = read(c.css) + read(c.js)
+      return data.some((a) => new RegExp(`\\[${a}(?![\\w-])`).test(code))
+    })
+    .flatMap((c) => [c.css, c.js])
+}
+
 /** The components a page uses: as a marked copy, or by writing a class that is theirs. */
 export function componentsOn(source: string, { components }: Linkable) {
   const elements = bodyElements(source)
@@ -42,8 +81,16 @@ export function componentsOn(source: string, { components }: Linkable) {
  * Adds the links a page is missing: the tokens, the base styles, the CSS and JS of the
  * components it uses, and its own. Drops links to shared files that are gone.
  */
-export function ensureReferences(source: string, files: Linkable, folder: string, name: string): string {
-  const wanted = componentsOn(source, files)
+export function ensureReferences(
+  source: string,
+  files: Linkable,
+  folder: string,
+  name: string,
+  /** Files of components to link too, which nothing on the page tells of. */
+  also: string[] = [],
+): string {
+  const used = componentsOn(source, files)
+  const wanted = files.components.filter((c) => used.includes(c) || also.includes(c.css) || also.includes(c.js))
   const { has } = files
   const ownCss = `${folder}/${name}.css`
   const ownJs = `${folder}/${name}.js`

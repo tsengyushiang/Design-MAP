@@ -112,6 +112,9 @@ export const en = {
     freezeKey: 'Freeze what is on screen, Esc to release',
     frozen: 'Frozen',
     markSteps: 'Mark interactions ({{count}})',
+    markComponents: 'Mark components ({{count}})',
+    projectComponent: 'Project component',
+    systemComponent: 'Design system component',
     revealHidden: 'Show hidden blocks ({{count}})',
     notOnScreen: 'Not on screen right now. Show it to get back there.',
     inaccurate: 'This location may be inaccurate (the element has no key).',
@@ -184,7 +187,7 @@ export const en = {
   context: {
     calls_one: '{{count}} tool call',
     calls_other: '{{count}} tool calls',
-    nothing: 'Changed no file.',
+    nothing: 'Changed no file',
     tool: {
       delete_component: 'Deleted a component',
       sync_design_system: 'Synced the design system',
@@ -221,6 +224,7 @@ export const en = {
       add_token: 'New token',
       update_token: 'Changed token',
       save_tokens: 'Changed tokens',
+      set_project_tokens: 'Changed project tokens',
       save_terminology: 'Changed terminology',
       add_comment: 'New comment',
       update_comment_status: 'Comment status',

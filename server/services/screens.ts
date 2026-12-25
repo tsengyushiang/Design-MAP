@@ -70,7 +70,7 @@ function listed(root: string) {
 }
 
 /** The language the project is written in: that of its first screen which says one. */
-function languageOf(root: string, screens: { id: string }[]) {
+export function languageOf(root: string, screens: { id: string }[]) {
   for (const { id } of screens) {
     const found = /<html\b[^>]*\slang="([^"]+)"/i.exec(fs.readFileSync(screenFile(root, id), 'utf8'))
     if (found) return found[1]

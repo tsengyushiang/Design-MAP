@@ -7,7 +7,7 @@ Goal: create working screens that share tokens and components, ready to deliver.
 
 The header switches between two areas, each with its own plain row of tabs.
 
-- **Projects** (專案): Screens, Design (its copy of the tokens and terminology, its copies of the
+- **Projects** (專案): Overview, Screens, Design (its copy of the tokens and terminology, its copies of the
   components, and those it made itself), Spec, Statistics.
 - **Design system** (設計規範): one page without tabs. It needs no project. Its list starts with the
   tokens (a specimen sheet) and the terminology, then the components, one variant at a time. All are
@@ -21,9 +21,15 @@ each browser tab keeps its own, so people do not move each other's view.
 making (or choosing) one enters it. The project menu switches projects, on that page
 too. Deleting the open one, with its screens and comments, is the last button of the project tabs, after a
 confirmation in the app's own window, as deleting a comment does.
+Another project is then opened by itself. Deleting and importing are offered only where projects
+are folders of the data volume.
+
+The language menu (English, 繁體中文) is at the right of the header; the first visit follows the
+browser's language, and the choice is remembered. A refused action shows a banner that can be closed,
+a done one a short notice. Leaving or reloading the tab with a comment half written asks first.
 
 Agents do not try their changes out in a browser: they fix the warnings and the user checks the
-result. In the column beside a screen, the message being worked on stays on top (a long one folded),
+result. In the column beside a screen, the message being worked on stays on top (long messages and comments folded),
 then the comments an agent has taken, then those still waiting. Done ones show in the history.
 
 The app is for looking and commenting: only agents change what a project or the design system holds.
@@ -44,7 +50,8 @@ design and specification look alike.
   nothing.
 - **Middle:** the screen, as tall as the window, running its own JavaScript. What it stores
   (`localStorage`) carries over to the other screens, so that states made of data, such as a filled
-  cart, are reached by using the screens. Reload starts over with nothing stored.
+  cart, are reached by using the screens. Reload starts over with nothing stored. `sessionStorage` is kept the
+  same way.
 - **Right:** what matters now. At the top the last thing an agent did and how long ago (green for a
   minute; the server sees only tool calls, so not when an agent is thinking or done), with a
   button that opens a window: the history (every message typed to agents with the files
@@ -59,12 +66,22 @@ design and specification look alike.
   names what it changed by the titles of screens and specification pages; file names are folded
   away. Without that report, after a
   minute without a call it says it waits for the next step, and after three how long there has been
-  no activity; then and the comments not yet implemented; then the comment box.
+  no activity. Then the comments not yet implemented, and the comment box.
+- The list also shows each screen's number of comments not yet implemented, ⚠ on one that does not
+  follow the design system (the reasons unfold above the preview), and the id beside a title that two
+  screens share. A new project with one screen and no comment or message shows the next steps beside
+  it, with "do not show again". History lists the latest 100 messages, also on the design system.
 - **Mark interactions** (標示互動), in the screen's toolbar, frames every element of the screen that
   has a step in `map.json`, so that what can be done there is seen at once; pointing at a frame says
-  what the step does. No steps are listed. Elements in hidden blocks and dialogs are framed once they
-  show: by using the screen, or with "show hidden blocks". A comment about a step (made through MCP,
-  or earlier) is shown and located like any other.
+  what the step does. Each frame carries a letter (A, B, C… per screen, then AA), and the overview
+  writes the same letters, without words, on the cards the screen shown leads to, back links
+  included; pointing at them
+  says the step. A step's notes are told with it. Marking is on at first beside the overview, and turned off it takes the letters on
+  the cards with it. Frames and letters have the overview's
+  accent colour and follow what scrolls; an element under something else, as a fixed bar, has no
+  letter until it is in sight. No steps are listed. Elements in hidden blocks and dialogs are framed once they
+  show: by using the screen, or with "show hidden blocks". A comment that names a step (from an earlier
+  release) is shown and located like any other.
 
 The page follows what happens on the server by itself, and connects again after the server was away.
 
@@ -87,7 +104,11 @@ So that a project can be picked up again, by the same person or someone else.
 - The copies of the design system that a new project is given are not listed.
 - It appears on the Screens page with the first call and grows with each one. A dot marks the
   screens and specification pages changed since the app was loaded and not opened since. A failed call that is newer than the last successful one takes its
-  place in the activity line. A call with an unknown turn is not kept as a failure.
+  place in the activity line, with the reason under it, and every failed call is listed with its
+  reason among the calls of its message (a message of which nothing succeeded is shown too). Stored
+  apart, so that nothing counts them. A call with an unknown turn is not kept as a failure. The
+  overview shows the same line, with the history, as a chip over the top left of the map. The next
+  steps for a new project are shown only until there is a message.
 - `get_context` returns the screens by folder with their titles, the pages of the specification (in a large one the index, the pages lately
   changed and how many more each folder has), the last three messages (long ones cut
   short), the five before them in a line each, and the files of the latest one that changed any.
@@ -109,13 +130,16 @@ So that a project can be picked up again, by the same person or someone else.
   They link to each other and to the screens with relative addresses.
 - Agents write them, in the same change as the screens: the rules of the project and the text of the
   comments say so. `check_screens` reports a screen no page links to and a link that leads nowhere,
-  and renaming a screen carries the links.
+  and renaming a screen carries the links. The list shows each page's changed dot and number of comments
+  not yet implemented. A link to a screen shows it in place, to be used only: no annotating and no
+  comment box until a page is picked in the list. The tab opens on the first page.
 - In the app (專案規格 tab) people do not edit them: the list of pages on the left, the page on the
   right, where its links work, and the same side column as on screens for comments on a page or a
   part of it. The download holds the same files, readable without MAP.
 - A page may link to a screen that is not made yet. That is no broken link: the list marks the page
   未製作 until the screen exists. Whether to write the specification first is up to the user.
-- The design system's rules for pages (styles, terminology) do not apply to them.
+- The design system's rules for pages (styles, terminology) do not apply to them, except that words
+  to avoid are warned of (never refused).
 
 ## Freezing a state
 
@@ -153,12 +177,12 @@ checked and downloaded with that copy, so a change to the system touches no proj
 - A project's Design tab names what the system has that the project has not synced yet: new,
   changed and removed components, tokens, terms, fonts and base styles. It never syncs by itself.
   The message that synced names what it brought in the same words. The same tab names the screens
-  and specification pages that still show a word to avoid, until they are changed.
+  and specification pages that still show a word to avoid, with the word to use on hover, until they are changed.
 - A change to the system takes effect at once: there is no step where a person saves or approves it.
 - Agents change a component by exact parts of its HTML, CSS or JS (`update_component` with
   `edits`) and read only the parts they ask for.
 - A project's `index.html` lists the screens by title in the order the app does, in the language
-  of the screens.
+  of the screens. An `index.html` written by hand is never written over.
 - `create_screen` takes the HTML, CSS and JS of the new screen, or makes it from a template.
 - To save round trips, `create_project` (and `get_context` with `kit`) returns token values,
   components, terminology and files; `add_interaction` takes several steps and repeated items at
@@ -172,17 +196,22 @@ checked and downloaded with that copy, so a change to the system touches no proj
 - A project's Design tab lists both what it made and its copies of the system's, each with how
   often its screens use it: copies the server put there, and markup written with the component's
   outermost class. A copy of a system component is only looked at there; it is commented on and
-  changed in the design system, whose own pages count nothing.
+  changed in the design system, whose own pages count nothing. In place of the comment box it has a
+  link there, and no annotating. While a project has no component of its own, its tab takes a comment
+  asking for one. The tree shows each component's number of comments not yet implemented.
 - A page holds the markup itself, not a reference to it, and links the component's CSS and JS.
   Only copies put by `insert_component` are rewritten when the component's markup changes.
-- `delete_component` removes one. Deleting from the system leaves projects alone; at their next
+- `delete_component` removes one. One the project made is refused while a screen uses it; its
+  comments go with it. Deleting from the system leaves projects alone; at their next
   sync it goes, or, where a screen still uses it, stays as the project's own.
 - Agents cannot write the system's files in a project; `styles/base.css` written with
   `update_file` changes the system.
 - Agents cannot write a page that breaks the project's copy: `<style>`, style attributes, words
   listed under `avoid` (not where it is only part of an approved word), or component copies whose structure or words differ. Screens edited outside
   the app are reported on the Screens page and by `check_screens`. That and a sync also report words
-  to avoid on specification pages, with the file.
+  to avoid on specification pages, with the file. A word to avoid written in Chinese or Japanese is
+  found anywhere in a text, others as whole words whatever the case; inside a longer approved word it
+  does not count.
 - Links take `--color-primary` in the base styles. A system whose base styles do not style links is
   given that rule when the server starts; projects get it with their next sync.
 - There is no login, so anyone who can open the app can change the system.
@@ -195,38 +224,54 @@ checked and downloaded with that copy, so a change to the system touches no proj
 ### Project
 - Create a new project or open one made by MAP. In the Kubernetes deployment a project is a named
   folder in the data volume. The layout is in [review.md](review.md#output-format).
-- A new project has `index.html`, one feature, the design system, and a `README.md` with rules for
+- A new project has `index.html`, one feature, `spec/index.html`, the design system, and a `README.md` with rules for
   agents. The layout is in [review.md](review.md#output-format).
+- The rules in that README stay current: they lie between two marks, and opening or syncing a
+  project (and every start, for all projects) writes them anew. What a project adds goes after the
+  end mark and stays. A README of an earlier release gets the marks, keeping what was added to it,
+  and keeps rules that were changed by hand below the current ones. One written from scratch is
+  left alone.
 - Projects of earlier releases are moved to this layout by themselves: screens become feature
   folders, modal screens become modal components, and what clicks did becomes real JavaScript.
+- A project name has no slash or backslash and does not start with a dot; the folder of a name in
+  use is refused.
 
 ### Screens
 
 - A screen is a feature: `features/<name>/` with its HTML, CSS and JS. The list shows every one. Screens
   are added, renamed and deleted by asking an agent (`create_screen`, `rename_screen`,
-  `delete_screen`), not in the app. A screen renamed while it is looked at stays shown, and the call
+  `delete_screen`), not in the app. A screen name is letters, digits, spaces, `-` and `_`, at most
+  61, and unused. Renaming carries steps and comments along; deleting removes the screen's files,
+  steps and comments, and the last screen cannot be deleted. `set_start` picks the screen the order
+  starts from. A screen renamed while it is looked at stays shown, and the call
   answers with the files it changed and any specification page still under the old name. The list names screens by their page titles (the id is the tooltip) and follows the links from
   the start: the screens and folders reached first come first. A project opens on the overview ("總覽"), its first tab,
   with its own address: the folders as rows of cards, with arrows where links lead onwards (none
   back, none twice; from one row to the next by the left side). The arrows
   are bare lines; pointing at or focusing a card picks out the ones to and from it, fades the rest
-  and says the steps at the cards at their other ends. A screen the specification tells of but is
+and writes, on the cards the picked screen leads to, the letters of its steps. A screen the specification tells of but is
   not made is dashed and named by the words linking to it. The map stays on the
   left; on the right is the screen of the card picked (the start screen before one is), to be used,
   with its page of the specification below it, each scrolling on its own, either alone where there
   is no other. The picked card stands out, is scrolled into sight and keeps its arrows told while no
   other is pointed at; links followed on the right pick the screen they lead to, as does a page of the specification
   about one screen; an index or a topic page leaves the pick as it is. The preview has
-  "mark interactions", as on the screens tab, and a button to that tab, where comments are made.
+  "mark interactions", "mark components" and "show hidden blocks", as on the screens tab, and a button
+  to that tab, where comments are made. A comment clicked in the history of the chip over the map
+  opens its screen there.
   Under 900px the preview goes below the map. The
   map is dragged by its background or moved by the wheel, and zoomed around the pointer with Ctrl and
-  the wheel or by pinching; "全覽" brings the whole of it into sight, and it stays as left until then. The dividers, between
+  the wheel or by pinching; "全覽" brings the whole of it into sight, and it stays so as its pane changes size, until it is dragged
+  or zoomed again. The dividers, between
   map and preview and between screen and specification, are dragged or moved with the arrow keys,
-  and the browser remembers where they are. The screens tab keeps the screen looked at last. Folders of the list fold and stay so, show how many
+  and the browser remembers where they are, apart for the stacked layout. The screens tab keeps the screen looked at last. Going from one screen to another is a
+  step of its own in the browser history, so Back and Forward move between screens. Folders of the list fold and stay so, show how many
   of their screens changed. `get_map` can be asked for one
-  screen or group. A step on a
+  screen or group. A group includes its subfolders, and the steps of other screens that lead
+  into what was asked come along. A step on a
   repeated item names which one, by the item's heading or first words.
-- Links to the tokens, base styles and the components a page uses are added by the server.
+- Links to the tokens, base styles and the components a page uses are added by the server. Links
+  to shared files that are gone are removed.
 - Links between features are ordinary relative links, so they work from `index.html` too.
 
 ### Editor
@@ -239,10 +284,16 @@ checked and downloaded with that copy, so a change to the system touches no proj
   framed first. It sits with Freeze, Reload and "Show hidden blocks" in a floating toolbar under the
   preview.
 - Desktop, tablet and mobile are nested bars above the preview, narrower for a narrower screen but
-  always readable, not to scale.
+  always readable, not to scale. Where there is little room they show the widths alone.
 - Share (an icon at the right of the project tabs) opens a window with the download and a link
-  (`#share/<project>`, whose page is still to be made). The download saves the project as a zip,
-  without `map.json`.
+  (`#share/<project>`, whose page is still to be made). The download saves the project as a zip for
+  developers: its files and `map.json`, `steps.html` (each screen's steps with the app's letters,
+  what is done (icons by their label), the window a step is in, the element's `data-map-key`, what
+  happens and notes, linked from `index.html`; `map.json` gets the same letters and keys) and,
+  in place of the rules for agents, a `README.md` about the folder. Both are written in the screens'
+  language, only in the zip; importing a downloaded folder leaves them out. A README someone wrote
+  is kept, and a project's own `steps.html` keeps its name: the added page is then
+  `interaction-steps.html`. `map.json` is listed only when there is one.
 - Beside Share, "Export the whole project" saves one `.designmap` file that can be imported again, with
   or without messages and statistics ([review.md](review.md#export-and-import)).
 - No drag-and-drop canvas: screens are built by agents.
@@ -253,14 +304,32 @@ checked and downloaded with that copy, so a change to the system touches no proj
 - A token may say when to use it: `primary: { value: "#2563eb", description: Main actions }`, or the same
   on two lines. The short form `primary: "#2563eb"` stays valid. Agents read the descriptions
   (`list_tokens`) before choosing; `add_token` and `update_token` take one and updates keep it.
+- A token name is lower-case words joined by `-` after `--`; a value holds no `; { } < >`, backslash,
+  line break, comment or unpaired quote. `save_tokens` cannot remove a token still in use.
+- A project may have values of its own for tokens of the design system. Only those that differ are
+  kept, in its `styles/project-tokens.yaml`, written by `set_project_tokens` (which names the project;
+  the other token tools change the system); a sync keeps them. The project's `tokens.css`, in previews
+  and downloads, holds the copy with these values, and its tokens sheet marks them "This project"
+  (本專案), the system's value on hover. Writing that file any other way is refused. CSS of screens and of the project's own components may not give a token a new value in
+  `:root` or `html`: a write that adds one is refused, and one from before is only warned of, also by
+  `check_screens`.
 - The tokens sheet shows only tokens: swatches, type specimens, spacing bars, radius boxes and
   shadows, each with its name, value and description.
-- Fonts are uploaded by agents (`upload_asset`).
+- Fonts are uploaded by agents (`upload_asset`, with `family`; woff, woff2, ttf or otf). A font goes to
+  the design system with a `--font-family-*` token, so a project has it after a sync.
 
+
+### Marking components
+"Mark components" (標示元件), in the toolbar of a screen and above the preview of the overview, frames
+every copy of a component there in teal with its name, and the variant unless it is the default: the
+same copies the design tab counts, nested ones included. Pointing at one says the name and whether it
+is a project or a design system component. It is apart from "Mark interactions", and both may be on.
 
 ### Comments
 - One comment box. A comment is about the selected element or with nothing selected the
-  whole screen. New screens are asked for there too.
+  whole screen. New screens are asked for there too. A comment half written stays in the box while
+  other screens are looked at, and is filed on the screen it was begun on: a chip above the box names
+  that screen, and its ✕ moves the comment to the screen shown.
 - An element made by JavaScript is found again by its static parent, `data-map-item` and
   `data-map-key`. Without a key it is found by position and text and marked "may be inaccurate"; one
   that is not on screen is flagged, never attached to another element.
@@ -275,7 +344,11 @@ checked and downloaded with that copy, so a change to the system touches no proj
   green, its card greyed. One that is
   not implemented stays beside the screen. A taken one can be sent again (再送一次). A card has icons to show, send again and delete (after a
   confirmation); a comment is not edited, but deleted and written anew. Agents have no
-  tool to set a state.
+  tool to set a state. A card also carries chips for the state held (hover, focus, pressed). "Show"
+  brings back the preview width too. Comments on one element share one numbered marker.
+- "複製註解" copies the waiting comments as a prompt; where the clipboard cannot be used, the text is
+  shown to copy by hand. `get_prompt` takes the waiting ones, or those of the `ids` given, and says so
+  when none wait; `list_comments` returns only those already taken.
 - A comment still waiting after a minute says so under the box, asking the person to tell their
   agent to fetch it.
 - MCP cannot wake an idle agent. The page offers a `/loop` command that makes Claude Code look every
@@ -292,7 +365,7 @@ checked and downloaded with that copy, so a change to the system touches no proj
 
 ### Statistics
 - Time is chosen first, at the top: all of it, or one date or hour of the day (browser's local time),
-  picked in a column chart (Recharts) of tool calls; the latest is chosen to begin with. Everything
+  picked in a column chart (Recharts) of tool calls; 全部 (all) is chosen to begin with. Everything
   below, and the listed messages, is about that time: the numbers of messages, tool calls
   and files changed, the rankings and the failures.
 - Which tools were called how often, grouped by what they work on, and which files were changed
@@ -302,8 +375,10 @@ checked and downloaded with that copy, so a change to the system touches no proj
 - Failed calls of agents, also those refused for their arguments: tool, target, how often, the
   error and the message; clicking one lists its message. They are not
   among the calls anything else counts. Only the tool, the target, the time, the error (300
-  characters) and the message are kept (`.map/failures.json`, the latest 200), with the project the
-  call named, else the open one. Without a failure the card is not shown.
+  characters) and the message are kept (`.map/failures.json`, the latest 200). The same failure of one
+  message is listed once with a count, the most frequent first; they are kept, with the project the
+  call named, else the open one; one that names a project which is not there, or that was refused
+  only for passing no message, is not kept. Without a failure the card is not shown.
 - Tools never called in the project are listed, to show which are of no use: first those no
   project ever called, with their 0 (the title counts these), then, faded, those other projects
   did call, with how often; hovering one names the projects (`get_other_tool_use`).
@@ -317,13 +392,23 @@ checked and downloaded with that copy, so a change to the system touches no proj
 
 ### Terminology
 - `terminology.yaml` lists the words screens use, per language, and words to avoid.
-- Agents read it through MCP, and prompts tell them to follow it.
+- Agents read it through MCP, and prompts tell them to follow it. `get_terminology` and
+  `save_terminology` read and write it: each term has a word per language, and may have `avoid` (a list)
+  and `note`; other shapes are refused.
 
 ### Languages
 - The app is available in English and Traditional Chinese.
 
 ### Components
 
+- UI that two or more features use, or that one screen repeats (posts, cards, list rows), is a
+  component. A write that adds a block written out three or more times beside itself, without the
+  outermost class of a component, is refused; repetition that was there before is only warned of,
+  by the write and by `check_screens`. Imported files and lists built by JavaScript are not refused.
+  Blocks with a class are alike when tag and first class are the same and most of their parts
+  (two thirds of the smaller one's direct children) match the fullest one, so some may be lacking;
+  without a class their direct children have to match. The component holds all that belongs to one
+  item: the fullest is its default, each one lacking parts a variant.
 - A component is a folder, `components/<name>/` (of the design system, and a project's copy of it) or
   `project-components/<name>/` (made by the project): a demo page that opens on its own, CSS and JS. The
   demo page declares variants (`<section data-variant>`), when to use it and states of its own.
@@ -331,6 +416,16 @@ checked and downloaded with that copy, so a change to the system touches no proj
   the component's CSS and JS. `insert_component` gives each copy its own `id`, so copies do not act
   on each other. Built in: button, tab, field, card, table and modal; every modal
   uses the modal component.
+- A demo page written as its `<section data-variant>` blocks alone is made a whole page, when it is
+  written and at any later sync of its project (opening it, or any write; so also for earlier ones):
+  tokens, base styles, its own CSS and JS, and those of the components it uses, told by their
+  classes, `data-component`, or a `data-` attribute their code looks for (as icons drawn by
+  script). One made from an element of a screen also gets the component files that screen links.
+  Its version stays, so copies are not written again. Whole pages are left as they are.
+- In the app a demo page is served as the screens show it: with the project's own component files
+  that every screen loads (its colours, icons drawn by script), and a component of the project in
+  the screens' content column, where a class most screens wrap their content in gives its width. The
+  files stay as written. The count of copies is left out while there are none.
 - Design system › Components, and a project's Design tab, show a tree of components and variants (in a project, what it made and what the
   design system gave it are two tabs), and one variant
   in its own frame, on a dotted background that tells the component from the page. One line above it
@@ -347,13 +442,33 @@ Context (`get_context`), projects and files
 `list_files`, `read_file`, `update_file`, `edit_file`, `delete_file`, `upload_asset`), screens and the guide
 (`create_screen`, `rename_screen`, `delete_screen`, `set_start`, `get_map`, `add_interaction`, `update_interaction`,
 `delete_interaction`), the token, terminology and component operations, `check_screens`,
-`sync_design_system`, and the review operations in the review spec. Deleting a project is not offered to
+`sync_design_system`, `report_done`, and the review operations in the review spec. Deleting a project is not offered to
 agents.
 
 `import_project` uploads the split files and the map in one call. Problems with the map and with
-keys are returned as warnings; a path outside the project or an existing design system file
-refuses the whole import. Components it does not have yet, under `project-components/<name>/`, become
-the project's own.
+keys are returned as warnings. The whole import is refused by a path outside the project, an existing
+design system file, a file that is not text (images go with `upload_asset`), a screen with a `<style>`,
+a style attribute, a word to avoid or a copy that differs from its component, and CSS that newly gives
+tokens values in `:root`. Components it does not have yet, under `project-components/<name>/`, become
+the project's own. Into a new project it removes the placeholder home screen and specification
+index, unless the import brings its own.
+
+### What the other tools refuse or report
+
+- `list_projects`, `list_files` and `read_file` only read. An agent that makes or names a project never
+  changes which one the app shows, unless none is shown.
+- `update_file` writes `html`, `css`, `js`, `json`, `md`, `svg` and `yaml` only. `edit_file` replaces
+  parts, each found exactly once, or changes nothing. `delete_file` of a screen's page deletes the
+  screen, and it answers with references now broken. `upload_asset` puts an image (png, jpg, gif,
+  webp, svg, ico, avif) under the path given.
+- `add_interaction` with several steps writes all or none.
+- A component name is lower-case letters, digits and `-`, and unused. `insert_component` with `words`
+  is refused if they would drop a button or other control of the copy.
+- `report_done` takes a summary of at most 300 characters.
+- `check_screens` reports, for each screen: what a write would refuse, repeated blocks, broken keys,
+  paths and references, things only a server can run, what lies outside the platform, steps that point
+  at nothing and links or dialog openers without a step; for components their keys and paths; for the
+  specification broken links, screens no page links to and words to avoid.
 
 ### Shared with Review
 Element IDs, file storage, download and safety rules follow [review.md](review.md).

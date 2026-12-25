@@ -5,9 +5,13 @@ const clamp = (share: number) => Math.min(80, Math.max(20, share))
 
 /** The share, in percent, the first of two panes takes. The browser remembers it. */
 export function useShare(name: string, initial: number) {
-  const [share, setShare] = useState(() => clamp(Number(localStorage.getItem(`map:split:${name}`)) || initial))
+  const read = () => ({ name, share: clamp(Number(localStorage.getItem(`map:split:${name}`)) || initial) })
+  const [kept, setKept] = useState(read)
+  // Another name, as when the window is narrowed, has a share of its own.
+  if (kept.name !== name) setKept(read())
+  const share = kept.name === name ? kept.share : read().share
   const keep = (next: number) => {
-    setShare(clamp(next))
+    setKept({ name, share: clamp(next) })
     localStorage.setItem(`map:split:${name}`, String(Math.round(clamp(next))))
   }
   return [share, keep] as const

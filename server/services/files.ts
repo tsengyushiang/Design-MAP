@@ -8,15 +8,16 @@ import { carryIds } from '../lib/html.ts'
 import type { Problem } from '../../shared/types.ts'
 import { broken, checkProject, fileProblems, holding, messages, references, removedKeys } from './check.ts'
 import { componentNames, writeComponent } from './components.ts'
-import { assertFollowsSystem } from './compliance.ts'
+import { assertFollowsSystem, assertNoNewRepeats, componentClasses, repeatedBlocks, systemRules } from './compliance.ts'
 import { deleteScreenComments } from './comments.ts'
+import { madeForDownload } from './delivery.ts'
 import { locate, parseMap, readMap, stepProblems, writeMap } from './map.ts'
 import { createProject, isProject, projectRoot } from './project.ts'
 import { createScreen, deleteScreen, readScreen, screenNames, screenPath, syncScreens, writeIndex } from './screens.ts'
 import { page } from './templates.ts'
 import { isSpecFile, undescribed } from './spec.ts'
 import { applySystem, BASE_FILE, isSystemFile, normalizeSystem } from './system.ts'
-import { addFont } from './tokens.ts'
+import { addFont, assertNoNewRootTokens, PROJECT_FILE } from './tokens.ts'
 import { changeSystem, current, openProject } from './workspace.ts'
 
 /** The files of a project as agents read and write them. */
@@ -42,7 +43,11 @@ export function createFeature(name: string, { template, html, css, js }: Record<
   const root = current()
   const content = html === undefined || /<html[\s>]/i.test(html) ? html : page(name, html)
   // Refused before anything is made.
-  if (content !== undefined) assertFollowsSystem(root, content)
+  if (css !== undefined) assertNoNewRootTokens(root, `features/${name}/${name}.css`, '', css)
+  if (content !== undefined) {
+    assertFollowsSystem(root, content)
+    assertNoNewRepeats(root, '', content)
+  }
   createScreen(root, name, content === undefined ? template : undefined)
   const file = screenPath(name)
   for (const [extension, source] of Object.entries({ css, js })) {
@@ -68,11 +73,15 @@ export function updateFile(file: string, content: string) {
     return { warnings: [NOT_HERE] }
   }
   if (isSystemFile(relative)) throw new AppError('systemFile', { file })
+  if (relative.toLowerCase() === PROJECT_FILE) throw new AppError('projectTokensFile', { file })
   if (!TEXT_FILE.test(relative)) throw new AppError('textFileOnly')
   const isPage = /\.html$/i.test(relative)
   // The specification is prose about the screens, not one of them.
-  if (isPage && !isSpecFile(relative)) assertFollowsSystem(root, content)
+  const isScreen = isPage && !isSpecFile(relative)
+  if (isScreen) assertFollowsSystem(root, content)
   const before = readIfThere(target)
+  if (/\.css$/i.test(relative)) assertNoNewRootTokens(root, relative, before, content)
+  if (/^features\/[^/]+\/[^/]+\.html$/.test(relative)) assertNoNewRepeats(root, before ?? '', content)
   const refs = holding(root, references(root))
   writeAtomic(target, isPage && before ? carryIds(before, content) : content)
   syncScreens(root, root)
@@ -80,6 +89,13 @@ export function updateFile(file: string, content: string) {
   const problems: Problem[] = [
     ...removedKeys(relative, before, content),
     ...fileProblems(root, relative),
+    // What was repeated before the write, which was let through.
+    ...(/^features\/[^/]+\/[^/]+\.html$/.test(relative)
+      ? repeatedBlocks(content, componentClasses(systemRules(root))).map((params) => ({
+          code: 'repeatedBlock' as const,
+          params,
+        }))
+      : []),
     ...(/^features\/[^/]+\/[^/]+\.html$/.test(relative)
       ? undescribed(root).filter((p) => p.params.file === relative)
       : []),
@@ -109,6 +125,7 @@ export function deleteFile(file: string) {
   const root = current()
   const { target, relative } = place(root, file)
   if (isSystemFile(relative)) throw new AppError('systemFile', { file })
+  if (relative.toLowerCase() === PROJECT_FILE) throw new AppError('projectTokensFile', { file })
   if (!fs.existsSync(target) || !fs.statSync(target).isFile()) throw new AppError('notFound', {}, 404)
   const screen = /^features\/([^/]+)\/\1\.html$/.exec(relative)?.[1]
   if (screen) {
@@ -156,12 +173,18 @@ export function importProject({ project, files, map }: Import) {
   const rules = existing ? target : config.systemDir
   const known = new Set(componentNames(rules))
   // Paths are checked against the folder before it exists, too.
-  const entries = files.map(({ file, content }) => {
+  // What a download wrote for developers is not part of the project.
+  const given = files.filter(({ file, content }) => !madeForDownload(file, content))
+  const entries = given.map(({ file, content }) => {
     const { relative } = place(target, file)
     const component = /^(?:project-)?components\/([a-z0-9-]+)\/\1\.(html|css|js)$/.exec(relative)
     const added = component && !known.has(component[1]) ? { name: component[1], part: component[2] } : null
     if (!added && isSystemFile(relative)) throw new AppError('systemFile', { file })
+    if (relative.toLowerCase() === PROJECT_FILE) throw new AppError('projectTokensFile', { file })
     if (!TEXT_FILE.test(relative)) throw new AppError('textFileOnly')
+    if (/\.css$/i.test(relative)) {
+      assertNoNewRootTokens(rules, relative, existing ? readIfThere(path.join(target, relative)) : '', content)
+    }
     if (!added && /\.html$/i.test(relative) && !isSpecFile(relative)) assertFollowsSystem(rules, content)
     return { relative, content, added }
   })

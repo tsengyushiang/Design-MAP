@@ -195,8 +195,6 @@ export function carryIds(before: string, after: string): string {
   return applyEdits(after, edits)
 }
 
-export const stripMapAttributes = (source: string) => source.replace(/\s+data-map-[\w-]+(?:="[^"]*")?/g, '')
-
 /** What an element itself looks like, ignoring MAP attributes and its children. */
 export function signature(el: Element): string {
   const attrs = el.attrs

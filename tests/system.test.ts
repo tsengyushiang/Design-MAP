@@ -266,3 +266,35 @@ test('reports words to avoid on screens and specification pages, and colours lin
   const both = { ...rules, terms: [{ ...rules.terms[0], words: { 'zh-Hant': '焙煎度' }, avoid: ['焙度', '烘焙度'] }] }
   assert.deepEqual(avoidedOn('<body><p>烘焙度</p></body>', both), [{ word: '烘焙度', use: '焙煎度' }])
 })
+
+test('blocks written out again and again are told of, unless they are components', async () => {
+  const { repeatedBlocks } = await import('../server/services/compliance.ts')
+  const post = '<article class="post"><header><b>a</b></header><img><p>text</p></article>'
+  const nav = '<a><svg></svg><span>x</span></a>'
+  assert.deepEqual(repeatedBlocks(`<body><main>${post.repeat(3)}</main><nav>${nav.repeat(4)}</nav></body>`), [
+    { block: 'article.post', count: 3 },
+  ])
+  assert.deepEqual(repeatedBlocks(`<body>${post.repeat(2)}</body>`), [])
+  // One that lacks a part is the same block, and the component's variant.
+  const bare = '<article class="post"><img></article>'
+  assert.deepEqual(repeatedBlocks(`<body>${post}${post}${bare}</body>`), [{ block: 'article.post', count: 3 }])
+  assert.deepEqual(repeatedBlocks(`<body>${bare.repeat(3)}</body>`), [])
+  // Blocks that only share a class, as one for layout, are not the same.
+  const wrappers =
+    '<div class="pad"><strong>a</strong><br><span>b</span></div>' +
+    '<div class="pad pair"><button class="button">a</button><button class="button">b</button></div>' +
+    '<div class="pad">none</div>'
+  assert.deepEqual(repeatedBlocks(`<body>${wrappers}</body>`), [])
+  const full =
+    '<article class="post"><div class="head"></div><img><div class="actions"></div><div class="pad"></div></article>'
+  const hidden = '<article class="post" hidden><div class="head"></div><img><p class="pad"></p></article>'
+  assert.deepEqual(repeatedBlocks(`<body>${hidden}${full}${full}</body>`), [{ block: 'article.post', count: 3 }])
+  const copy = post.replace('<article', '<article data-map-component="post"')
+  assert.deepEqual(repeatedBlocks(`<body>${copy.repeat(3)}</body>`), [])
+})
+
+test('a write that adds repetition is refused, one that leaves it is not', async () => {
+  const { repeatedBlocks } = await import('../server/services/compliance.ts')
+  const post = '<article class="post"><header><b>a</b></header><img><p>text</p></article>'
+  assert.deepEqual(repeatedBlocks(`<body>${post.repeat(3)}</body>`, new Set(['post'])), [])
+})

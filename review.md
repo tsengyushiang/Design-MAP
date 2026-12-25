@@ -20,7 +20,8 @@ V1 to V3 are built, and MAP runs on Docker Desktop Kubernetes.
 ## V1
 
 ### Open
-- Open a project folder; its files are edited in place. In the Kubernetes deployment projects are
+- Open a project folder; its files are edited in place. Files changed outside the app are taken in
+  by themselves: IDs, links and `index.html` are brought up to date. In the Kubernetes deployment projects are
   folders in the data volume, chosen by name. Run without it (`npm start`), a full folder path.
 - Editor: preview only, no code view.
 - Reload button and automatic reload when the page shown changes.
@@ -34,8 +35,10 @@ V1 to V3 are built, and MAP runs on Docker Desktop Kubernetes.
 - IDs are carried over by key when a file is rewritten or a component changes, whatever the order.
 - `data-map-rev="<request id>"` records the latest request that changed an element. The agent sets it.
 - Writing returns warnings for missing, duplicate or removed keys, lost references, missing files
-  and code that needs a server. They do not stop the write.
-- Project JavaScript must not depend on `data-map-*`: a download can remove them.
+  and code that needs a server. They do not stop the write. So do a duplicated HTML
+  `id`, an absolute path, a resource outside the platform, a link or dialog opener without a step, and,
+  after an import, a map with no steps.
+- Project JavaScript must not depend on `data-map-*`: they are MAP's own records.
 
 ### Comments
 
@@ -45,7 +48,9 @@ is selected. Numbered markers show on the preview.
 | Field | Description |
 |---|---|
 | `id` | Request ID |
-| `screen` | Screen name |
+| `screen` | Screen name, or the `spec/` page |
+| `time`, `resolvedAt` | When it was made, and when marked done |
+| `told` | An agent has been told of it |
 | `elementId` | `data-map-id` of the element, or of its static parent; the body for the whole screen |
 | `item`, `key`, `selector` | Find an element made by JavaScript inside that parent |
 | `step` | The step of the guide it is about |
@@ -88,6 +93,8 @@ Rules:
 - Update the pages of spec/ that describe what changed, in the same go.
 - Use the words in terminology.yaml and the existing tokens and components. Ask before creating new ones.
 - Fix the warnings that writing returns.
+- When all of it is done, call report_done with one line of what was done, in the user's language.
+- Do not try the result out yourself, in a browser or by running it: the user checks it in the app.
 ```
 
 A request about the whole screen says `About: the whole screen` instead of an element.
@@ -111,15 +118,21 @@ is a folder of its own, `.system`; each project holds a copy. No earlier states 
 ### Download
 - Download, inside Share, saves a zip of the project to deliver.
 - Name: `<project>.zip`.
-- No MAP script or records. `data-map-*` attributes are kept by default, with an option to remove them.
+- No MAP script or records. `data-map-*` attributes are kept.
+- For developers it adds `steps.html` and writes `README.md` for them (see [design.md](design.md)).
 
 ### Export and import
 - "Export the whole project" saves one file, `<project>.designmap`, to keep a copy or to move the
   project to another MAP. It holds everything: screens, spec, its copy of the design system, images
   and fonts, `map.json` and comments. The messages and statistics in `.map/` go with it unless
-  unticked; with them it holds what was typed to agents, in their words.
+  unticked (they are ticked to begin with); with them it holds what was typed to agents, in their words.
+- It also holds the comments on the design system, which all projects share, and the components they
+  are on. Importing adds those that are not there yet and changes none that are: a comment already
+  there is not added twice, and a component is added only where the system lacks it. The rest of the
+  design system, and the record of messages about it alone, stay behind; the project runs on its own copy.
 - "Import a project" on the new-project page makes a project of such a file, under its name or
-  another. It never overwrites one. Paths that lead outside the project refuse the whole file.
+  another. It never overwrites one. Paths that lead outside the project refuse the whole file. So does
+  a file that is no export of MAP. An upload is at most 200 MB and unpacks to at most 500 MB.
 
 ### MCP tools
 
@@ -129,7 +142,9 @@ served at `http://localhost/mcp`.
 
 ### Safety
 - The project's JavaScript runs in a sandboxed frame without an origin, with no network
-  (`connect-src 'none'`) and no form posting. The API refuses requests from it.
+  (`connect-src 'none'`) and no form posting. It loads nothing from outside the platform: images,
+  scripts, styles, fonts, media and frames come from this server, `data:` or `blob:`, and it cannot
+  be sent to another site. The API refuses requests from it.
 - MCP can read and write only inside the folder of the project a call names. The design system is changed only
   through its own operations.
 - Run locally, the server accepts connections from this computer only. In Kubernetes it answers to
@@ -204,7 +219,7 @@ my-project/
   assets/             images and fonts
   terminology.yaml    words to use
   spec/               the project specification, HTML pages
-  map.json            the usage guide (not downloaded)
+  map.json            the usage guide
   README.md           rules for agents reading this folder
 ```
 

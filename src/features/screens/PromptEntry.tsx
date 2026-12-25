@@ -1,7 +1,7 @@
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCallText } from './callText.ts'
 import { useItemsText } from '../components/Behind.tsx'
+import { Folded } from '../../components/Folded.tsx'
 import { pageNames, systemNames, type PageName } from './pageNames.ts'
 import type { PromptRecord, State } from '../../../shared/types.ts'
 
@@ -16,12 +16,9 @@ export function PromptEntry({ record, state }: Props) {
   const { t, i18n } = useTranslation()
   const callText = useCallText(state.map.interactions)
   const itemsText = useItemsText()
-  const [whole, setWhole] = useState(false)
-  // A long message, such as pasted requests, would push everything under it out of sight.
-  const long = record.prompt.length > 160 || record.prompt.split('\n').length > 4
 
   // Kept when more calls follow it, as to fix a warning.
-  const summary = record.calls.findLast((c) => c.tool === 'report_done')?.label
+  const summary = record.calls.findLast((c) => c.tool === 'report_done' && !c.error)?.label
   // The comments this message carried out, so that nobody has to look for them.
   const ids = new Set(record.calls.flatMap((c) => c.comments ?? []))
   const handled = [...state.comments, ...state.componentComments, ...state.projectComponentComments].filter(
@@ -57,12 +54,7 @@ export function PromptEntry({ record, state }: Props) {
       </p>
       {record.replyingTo && <p className="asked">{record.replyingTo}</p>}
       <div className="request">
-        <p className={long && !whole ? 'folded' : undefined}>{record.prompt}</p>
-        {long && (
-          <button className="more" aria-expanded={whole} onClick={() => setWhole(!whole)}>
-            {t(whole ? 'live.less' : 'live.more')}
-          </button>
-        )}
+        <Folded text={record.prompt} />
       </div>
       {summary && <p>{t('live.doneSummary', { summary })}</p>}
       {handled.map((c) => (
@@ -89,9 +81,16 @@ export function PromptEntry({ record, state }: Props) {
             </div>
           ))}
           <hr />
-          {record.calls.toReversed().map((call, i) => (
-            <div key={i}>{callText(call)}</div>
-          ))}
+          {record.calls.toReversed().map((call, i) =>
+            call.error ? (
+              <div key={i} className="call-failed">
+                {t('live.failed', { what: callText(call) })}
+                <div>{call.error}</div>
+              </div>
+            ) : (
+              <div key={i}>{callText(call)}</div>
+            ),
+          )}
         </details>
       )}
     </article>

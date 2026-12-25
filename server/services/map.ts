@@ -253,12 +253,13 @@ export function describeElements(root: string, map: SiteMap): SiteMap {
     return {
       ...i,
       elementTag: element?.tagName ?? '',
-      // The text of a list of choices is all of them, so a field goes by its label.
+      // What the element is called, as an icon or a count says nothing. A field has no text of its own,
+      // and that of a list of choices is all of them.
       elementText: !element
         ? ''
-        : /^(select|input|textarea)$/.test(element.tagName)
-          ? (attr(element, 'aria-label') ?? '')
-          : textOf(element).slice(0, 60),
+        : (
+            attr(element, 'aria-label') || (/^(select|input|textarea)$/.test(element.tagName) ? '' : textOf(element))
+          ).slice(0, 60),
       ...(i.item && { itemText: itemText(elements, i.item) }),
       ...(i.type === 'navigate' && { toTitle: map.screens.find((s) => s.id === i.to)?.title ?? i.to }),
       broken: problems.has(i.id),

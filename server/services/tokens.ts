@@ -15,9 +15,13 @@ import { listFiles, resolveInside, writeAtomic } from '../lib/files.ts'
  *       description: Removing things
  *   fonts:
  *     My Font: ../assets/fonts/my-font.woff2
+ *
+ * In a project both are its copy of the design system's. The values it has of its own, only those
+ * that differ, are in styles/project-tokens.yaml, which a sync keeps; its tokens.css holds both.
  */
 export const YAML_FILE = 'styles/tokens.yaml'
-const CSS_FILE = 'styles/tokens.css'
+export const CSS_FILE = 'styles/tokens.css'
+export const PROJECT_FILE = 'styles/project-tokens.yaml'
 const GROUPS = ['color', 'font-family', 'font-size', 'font-weight', 'line-height', 'space', 'radius', 'shadow']
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const HEADER = '/* Generated from tokens.yaml. Edit that file instead. */'
@@ -111,7 +115,86 @@ export function readYaml(root: string): string {
   return yamlFromCss(fs.readFileSync(resolveInside(root, CSS_FILE), 'utf8'))
 }
 
-export const readTokens = (root: string): Token[] => parseSheet(readYaml(root)).tokens
+/** The tokens of the design system, or of a project's copy of it, without the project's own values. */
+export const readBaseTokens = (root: string): Token[] => parseSheet(readYaml(root)).tokens
+
+function ownValues(root: string): Map<string, string> {
+  const file = path.join(root, PROJECT_FILE)
+  if (!fs.existsSync(file)) return new Map()
+  return new Map(parseSheet(fs.readFileSync(file, 'utf8')).tokens.map((t) => [t.name, t.value]))
+}
+
+function merged(root: string, base: Token[]): Token[] {
+  const own = ownValues(root)
+  const tokens = base.map((t) => {
+    const value = own.get(t.name)
+    own.delete(t.name)
+    return value === undefined ? t : { ...t, value, system: t.value }
+  })
+  // The design system may have dropped one that the project's pages still use.
+  return [...tokens, ...[...own].map(([name, value]) => ({ name, value, system: '' }))]
+}
+
+/** The tokens pages are shown with. One with `system` has a value of the project's own. */
+export const readTokens = (root: string): Token[] => merged(root, readBaseTokens(root))
+
+/** Makes a project's tokens.css again, from its copy and its own values. */
+export function writeCss(root: string) {
+  const { tokens, fonts } = parseSheet(readYaml(root))
+  const next = buildCss({ tokens: merged(root, tokens), fonts })
+  const file = resolveInside(root, CSS_FILE)
+  if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== next) writeAtomic(file, next)
+}
+
+/**
+ * Gives a project values of its own, and takes others away: all or none. One that is the design
+ * system's value is not kept. Returns what the project has of its own after it.
+ */
+export function setProjectTokens(root: string, set: { name: string; value: string }[], remove: string[] = []) {
+  const base = new Map(readBaseTokens(root).map((t) => [t.name, t.value]))
+  const own = ownValues(root)
+  for (const name of remove) {
+    if (!own.delete(name)) throw new AppError('tokenNotFound', { name }, 404)
+  }
+  for (const { name, value } of set) {
+    if (!base.has(name) && !own.has(name)) throw new AppError('tokenNotFound', { name }, 404)
+    const next = checkValue(value)
+    if (next === base.get(name)) own.delete(name)
+    else own.set(name, next)
+  }
+  const file = resolveInside(root, PROJECT_FILE)
+  if (own.size)
+    writeAtomic(file, stringify(Object.fromEntries([...own].map(([name, value]) => [name.slice(2), value]))))
+  else fs.rmSync(file, { force: true })
+  writeCss(root)
+  return Object.fromEntries(own)
+}
+
+/** The token names a style sheet gives new values for the whole page, in :root or html. */
+function redefined(css: string, names: Set<string>): string[] {
+  const found = new Set<string>()
+  for (const [, selectors, body] of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const whole = selectors
+      .slice(selectors.lastIndexOf(';') + 1)
+      .split(',')
+      .some((s) => /^(:root|html)(\[[^\]]*\]|:[\w-]+(\([^)]*\))?)*$/.test(s.trim()))
+    if (!whole) continue
+    for (const [, name] of body.matchAll(/(?:^|;)\s*(--[\w-]+)\s*:/g)) if (names.has(name)) found.add(name)
+  }
+  return [...found]
+}
+
+const tokenNames = (root: string) => new Set(readTokens(root).map((t) => t.name))
+
+export const rootTokens = (root: string, css: string) => redefined(css, tokenNames(root))
+
+/** Refuses a write that gives a token a new value in CSS. What did so before may stay. */
+export function assertNoNewRootTokens(root: string, file: string, before: string, after: string) {
+  const names = tokenNames(root)
+  const had = new Set(redefined(before, names))
+  const added = redefined(after, names).filter((name) => !had.has(name))
+  if (added.length) throw new AppError('rootToken', { file, names: added.join(', ') })
+}
 export const readFonts = (root: string) => parseSheet(readYaml(root)).fonts
 
 /** Refuses to drop a token that screens or styles still use, in the system or in a project. */

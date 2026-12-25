@@ -180,12 +180,13 @@ function runForAgent(name: string, args: unknown, parsed: object, run: () => unk
 }
 
 /**
- * Keeps a failed call with the project it named, or with the open one when it named none that
- * is there, so that people can see where their agent got stuck.
+ * Keeps a failed call with the project it named, or with the open one when it named none, so that
+ * people can see where their agent got stuck.
  */
 function keepFailure(name: string, args: unknown, error: unknown) {
-  // Every agent meets it once after a restart, and then sends its message again: nothing is stuck.
-  if (error instanceof AppError && error.code === 'unknownTurn') return
+  // The message was not passed as asked, or the server was restarted: the agent sends it again and
+  // nothing is stuck.
+  if (error instanceof AppError && /^(unknownTurn|promptNeeded|replyNeeded)$/.test(error.code)) return
   try {
     const argument = projectArgument(name)
     const value = argument ? (args as Record<string, unknown> | undefined)?.[argument] : undefined
@@ -196,7 +197,9 @@ function keepFailure(name: string, args: unknown, error: unknown) {
       // A name that cannot be a project.
     }
     if (!value && writesSystem(name, args)) root = config.systemDir
-    else if (!root || !isProject(root)) root = isOpen() ? current() : null
+    // One that names a project which is not there belongs to none: not to the one that is open.
+    else if (value && !(root && isProject(root))) return
+    else if (!value) root = isOpen() ? current() : null
     if (!root) return
     const said = error instanceof Error ? error.message : String(error)
     // Errors other than ours can name folders of the server.

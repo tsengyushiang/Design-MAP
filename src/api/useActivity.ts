@@ -20,13 +20,15 @@ export function useActivity(prompts: PromptRecord[], failure?: Failure | null) {
     return () => clearInterval(timer)
   }, [])
 
-  const call = prompts.at(-1)?.calls.at(-1)
+  // Failed calls are told of apart, by `failure`.
+  const made = prompts.map((r) => r.calls.filter((c) => !c.error))
+  const calls = made.reduce((a, b) => ((b.at(-1)?.time ?? '') >= (a.at(-1)?.time ?? '') ? b : a), [])
+  const call = calls.at(-1)
   const failed = failure && (!call || failure.time > call.time) ? failure : undefined
   const time = (failed ?? call)?.time
   const age = time ? Math.max(0, now - Date.parse(time)) : Infinity
   const seconds = Math.round(age / 1000)
   const busy = seconds < FRESH
-  const calls = prompts.at(-1)?.calls ?? []
   const reported = calls.findLastIndex((c) => c.tool === 'report_done')
   // Looking something up afterwards takes nothing back.
   const worked = calls

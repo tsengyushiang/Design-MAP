@@ -16,6 +16,7 @@ import { define, optional, text } from './define.ts'
 const agent = { mcp: true }
 const system = () => config.systemDir
 const ALL = 'Changes the design system, not the copy a project has: that changes with sync_design_system.'
+const OWN = 'For a value of one project alone use set_project_tokens.'
 const scope = optional.describe('"system" for the design system itself rather than the copy of the project')
 const part = z.enum(['html', 'css', 'js'])
 /** Where reading looks: the project's copy, unless there is none or the system is asked for. */
@@ -23,7 +24,7 @@ const from = (asked?: string) => (asked === 'system' || !isOpen() ? system() : c
 
 export const systemActions = {
   list_tokens: define(
-    'Design tokens of the project. The description of a token says when to use it',
+    "Design tokens of the project. The description of a token says when to use it; system is the design system's value where the project has its own",
     { scope },
     (a) => tokens.readTokens(from(a.scope)),
     agent,
@@ -35,7 +36,7 @@ export const systemActions = {
     agent,
   ),
   update_token: define(
-    `Change the value of a token, and its description if given; several at once as tokens, all or none. ${ALL}`,
+    `Change the value of a token, and its description if given; several at once as tokens, all or none. ${ALL} ${OWN}`,
     {
       name: optional,
       value: optional,
@@ -54,9 +55,21 @@ export const systemActions = {
     agent,
   ),
   save_tokens: define(
-    `Replace tokens.yaml. ${ALL}`,
+    `Replace tokens.yaml. ${ALL} ${OWN}`,
     { yaml: text },
     (a) => changeSystem((dir) => tokens.saveYaml(dir, a.yaml, [dir])),
+    agent,
+  ),
+  set_project_tokens: define(
+    "Values of this project alone for tokens of the design system, such as its own --color-primary; remove takes back the design system's value. Kept by sync_design_system. Returns the project's own values",
+    {
+      values: z.array(z.object({ name: text, value: text })).optional(),
+      remove: z.array(text).optional(),
+    },
+    (a) => {
+      if (!a.values?.length && !a.remove?.length) throw new AppError('invalidInput', { detail: 'values or remove' })
+      return tokens.setProjectTokens(current(), a.values ?? [], a.remove)
+    },
     agent,
   ),
   get_terminology: define(

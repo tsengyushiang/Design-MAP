@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next'
 import { useFeedback } from '../../components/feedback.ts'
-import type { Comment } from '../../../shared/types.ts'
+import type { Comment, State } from '../../../shared/types.ts'
 import type { Act } from '../../api/types.ts'
+import { Folded } from '../../components/Folded.tsx'
 import { Icon } from '../../components/Icon.tsx'
 import type { ICONS } from '../../components/icons.ts'
 import { shorten } from '../../components/text.ts'
@@ -10,16 +11,25 @@ import { isSheet, NONE_OWN, sheetLabel } from '../components/route.ts'
 interface Props {
   act: Act
   comment: Comment
+  /** To name the screen or specification page the comment is on, when `page` is another. */
+  state: Pick<State, 'map' | 'spec'>
+  page?: string
   selected: boolean
   /** Its element is not on screen. */
   missing?: boolean
   onShow: (comment: Comment) => void
 }
 
-export function CommentCard({ act, comment, selected, missing, onShow }: Props) {
+export function CommentCard({ act, comment, selected, missing, onShow, state: project, page }: Props) {
   const { t } = useTranslation()
   const { confirm } = useFeedback()
   const { id, status, state } = comment
+  const elsewhere =
+    !comment.component && comment.screen !== page
+      ? (project.map.screens.find((s) => s.id === comment.screen)?.title ??
+        project.spec.find((s) => s.file === comment.screen)?.title ??
+        comment.screen)
+      : ''
   // Waiting to be taken, taken, or to be seen in what was made.
   const shown = comment.implemented ? 'implemented' : status
 
@@ -62,8 +72,9 @@ export function CommentCard({ act, comment, selected, missing, onShow }: Props) 
           })}
         </span>
       </div>
-      <p>{comment.comment}</p>
+      <Folded text={comment.comment} />
       <p className="muted">
+        {elsewhere && `${elsewhere} · `}
         {/* The column lists every component's comments, so each says which one it is about. */}
         {comment.component
           ? [

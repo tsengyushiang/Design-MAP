@@ -7,6 +7,7 @@ import { writeAtomic } from '../lib/files.ts'
 import type { Problem } from '../../shared/types.ts'
 import { broken, componentProblems, holding, messages, references, templateKeys } from './check.ts'
 import { assertFollowsSystem } from './compliance.ts'
+import { assertNoNewRootTokens } from './tokens.ts'
 import { deleteComment, listComments } from './comments.ts'
 import {
   addKeys,
@@ -65,10 +66,18 @@ export function createComponent(input: Parts & { name: string; screen?: string; 
     throw new AppError('componentExists')
   }
   let { html } = input
+  // Before the screen it is made from is touched.
+  if (input.css !== undefined) {
+    assertNoNewRootTokens(shared ? system() : current(), `${name}.css`, '', input.css)
+  }
+  // What the screen it is made on links: what it needs can be more than its markup tells.
+  let links: string[] = []
   if (screen && elementId) {
     // The element it is made from becomes its first copy.
     if (shared) throw new AppError('invalidInput', { detail: 'html for a component of the design system' })
-    const taken = takeElement(readScreen(current(), screen), elementId, name)
+    const source = readScreen(current(), screen)
+    links = [...source.matchAll(/(?:href|src)="\.\.\/\.\.\/((?:project-)?components\/[^"]+)"/g)].map((m) => m[1])
+    const taken = takeElement(source, elementId, name)
     html ??= taken.template
     writeAtomic(screenFile(current(), screen), taken.page)
   }
@@ -76,7 +85,7 @@ export function createComponent(input: Parts & { name: string; screen?: string; 
   if (shared) changeSystem((dir) => writeComponent(dir, name, { ...input, html }))
   else {
     writeComponent(current(), name, { ...input, html }, true)
-    normalizeSystem(current())
+    normalizeSystem(current(), { [name]: links })
     syncScreens(current(), current())
   }
   const dir = shared ? system() : current()
@@ -128,6 +137,10 @@ function edited(name: string, { edits, ...parts }: Parts & { edits?: (Edit & { p
 
 export function updateComponent(name: string, input: Parts & { edits?: (Edit & { part: Part })[] }) {
   const parts = edited(name, input)
+  if (parts.css !== undefined) {
+    const dir = isOwn(name) ? current() : system()
+    assertNoNewRootTokens(dir, `${name}.css`, readPart(dir, name, 'css'), parts.css)
+  }
   if (isOwn(name)) {
     const root = current()
     // What steps and comments on the screens point at now, to tell which of it the change removes.

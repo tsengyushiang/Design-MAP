@@ -263,16 +263,29 @@ export function syncCopies(source: string, system: string, previous: Map<string,
   }
 }
 
-/** Gives every element of the component versions that changed a new number. */
-export function stampVersions(system: string) {
+/** Tells whether a component changed. */
+export function digestOf(root: string, name: string): string {
+  const hash = createHash('sha256')
+  for (const extension of ['html', 'css', 'js'] as const) hash.update(`${readPart(root, name, extension)}\0`)
+  return hash.digest('hex')
+}
+
+/**
+ * Gives every element of the component versions that changed a new number. `completed` holds what
+ * demo pages were before they were only made whole: those keep theirs.
+ */
+export function stampVersions(system: string, completed = new Map<string, string>()) {
   const old = readIndex(system)
   const next: Index = {}
   for (const name of componentNames(system)) {
-    const hash = createHash('sha256')
-    for (const extension of ['html', 'css', 'js'] as const) hash.update(`${readPart(system, name, extension)}\0`)
-    const digest = hash.digest('hex')
+    const digest = digestOf(system, name)
     const before = old[name]
-    next[name] = before?.hash === digest ? before : { version: (before?.version ?? 0) + 1, hash: digest }
+    next[name] =
+      before?.hash === digest
+        ? before
+        : before && before.hash === completed.get(name)
+          ? { version: before.version, hash: digest }
+          : { version: (before?.version ?? 0) + 1, hash: digest }
   }
   if (JSON.stringify(old) !== JSON.stringify(next)) writeJson(path.join(system, INDEX_FILE), next)
 }
@@ -502,9 +515,12 @@ export function listComponents(system: string, project: string | null): Componen
       variants: parsed.variants.map(({ id, title }) => ({ id, title })),
       states: statesOf(css, parsed),
       copies: pages.flatMap(({ screen, elements }) =>
-        elements
-          .filter(isCopy)
-          .map((el) => ({ screen, id: attr(el, 'data-map-id') ?? '', text: textOf(el).slice(0, 60) })),
+        elements.filter(isCopy).map((el) => ({
+          screen,
+          id: attr(el, 'data-map-id') ?? '',
+          text: textOf(el).slice(0, 60),
+          variant: attr(el, 'data-map-variant'),
+        })),
       ),
     }
   })

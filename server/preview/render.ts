@@ -95,7 +95,10 @@ const bridge = () => {
   host.setTimeout = (run: unknown, ms?: number, ...args: unknown[]) => realTimeout(later(run, true), ms, ...args)
   host.setInterval = (run: unknown, ms?: number, ...args: unknown[]) => realInterval(later(run, false), ms, ...args)
 
-  const clean = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 60)
+  const words = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()
+  // The cells of a table row would run together.
+  const clean = (el: Element) =>
+    (el.tagName === 'TR' ? Array.from(el.children, words).filter(Boolean).join(' · ') : words(el)).slice(0, 60)
   const quoted = (value: string) => `"${CSS.escape(value)}"`
   const byId = (id: string) => document.querySelector<HTMLElement>(`[data-map-id=${quoted(id)}]`)
 
@@ -227,6 +230,18 @@ const bridge = () => {
   listen(['dblclick', 'contextmenu', 'submit', 'input', 'change', 'touchstart', 'touchend'], (event) => {
     if (annotating()) stop(event)
   })
+  /**
+   * A link from one screen to another takes the frame's place in the history: the app adds the step
+   * that Back returns from, and one of the frame's own would make Back seem to do nothing once.
+   */
+  const leave = (event: Event) => {
+    const link = (event.target as Element).closest?.('a[href]')
+    if (event.defaultPrevented || !(link instanceof HTMLAnchorElement) || link.target || link.download) return
+    const screen = /features\/([^/]+)\/\1\.html$/
+    if (!screen.test(location.pathname) || !screen.test(link.pathname)) return
+    event.preventDefault()
+    location.replace(link.href)
+  }
   listen(['click'], (event) => {
     const target = event.target as Element
     const found = target instanceof Element ? locate(target) : null
@@ -234,6 +249,8 @@ const bridge = () => {
     if (!event.isTrusted) return
     if (!annotating()) {
       if (found) trail.push(found.at)
+      // Added now, to come after whatever the project listens with.
+      addEventListener('click', leave, { once: true })
       return
     }
     stop(event)
@@ -281,31 +298,91 @@ const bridge = () => {
     }
   }
 
-  const badges = (markers: { at: At; label: string }[]) => {
+  /** Scrolled out of an element that scrolls or cuts off its content. */
+  const clipped = (el: Element, box: DOMRect) => {
+    for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(up)
+      if (overflowX === 'visible' && overflowY === 'visible') continue
+      const room = up.getBoundingClientRect()
+      if (box.bottom <= room.top || box.top >= room.bottom || box.right <= room.left || box.left >= room.right)
+        return true
+    }
+    return false
+  }
+
+  /** Under something else, as a fixed bar, wherever it is within view. */
+  const covered = (el: Element, box: DOMRect) => {
+    const x = Math.min(4, box.width / 4)
+    const y = Math.min(4, box.height / 4)
+    const points = [
+      [box.left + box.width / 2, box.top + box.height / 2],
+      [box.left + x, box.top + y],
+      [box.right - x, box.top + y],
+      [box.left + x, box.bottom - y],
+      [box.right - x, box.bottom - y],
+    ].filter(([px, py]) => px >= 0 && py >= 0 && px < innerWidth && py < innerHeight)
+    // Markers and notes let the pointer through, so they are never what is hit.
+    return (
+      points.length > 0 &&
+      !points.some(([px, py]) => {
+        const hit = document.elementFromPoint(px, py)
+        return hit && (el.contains(hit) || hit.contains(el))
+      })
+    )
+  }
+
+  /** A number of a comment, the letter of a step, or the name tag of a component. */
+  interface Marker {
+    at: At
+    label: string
+    step?: boolean
+    part?: Element
+  }
+  let marked: Marker[] = []
+  const badges = (markers: Marker[]) => {
+    marked = markers
     document.querySelectorAll('.map-marker').forEach((m) => m.remove())
     const placed: DOMRect[] = []
     const missing: string[] = []
     for (const marker of markers) {
-      const box = find(marker.at)?.getBoundingClientRect()
+      const el = marker.part ?? find(marker.at)
+      const box = el?.getBoundingClientRect()
       // A hidden or absent element has no place to put a marker on.
       if (!box || (!box.width && !box.height)) {
-        missing.push(marker.label)
+        if (!marker.step && !marker.part) missing.push(marker.label)
         continue
       }
+      if (clipped(el!, box) || covered(el!, box)) continue
       const badge = document.createElement('div')
-      badge.className = 'map-marker'
+      badge.className = marker.step ? 'map-marker map-step' : marker.part ? 'map-marker map-tag' : 'map-marker'
       badge.textContent = marker.label
-      badge.style.left = `${Math.max(0, box.left + scrollX - 8)}px`
-      badge.style.top = `${Math.max(0, box.top + scrollY - 8)}px`
       document.body.append(badge)
-      // Elements that start at the same corner would hide each other's marker.
-      let own = badge.getBoundingClientRect()
+      const put = (left: number, top: number) => {
+        badge.style.left = `${Math.max(0, left + scrollX)}px`
+        badge.style.top = `${Math.max(0, top + scrollY)}px`
+        return badge.getBoundingClientRect()
+      }
+      const taken = (own: DOMRect) =>
+        placed.find((p) => own.left < p.right && own.right > p.left && own.top < p.bottom && own.bottom > p.top)
+      let own: DOMRect
       let hit: DOMRect | undefined
-      while (
-        (hit = placed.find((p) => own.left < p.right && own.right > p.left && own.top < p.bottom && own.bottom > p.top))
-      ) {
-        badge.style.left = `${hit.right + scrollX + 2}px`
-        own = badge.getBoundingClientRect()
+      if (marker.part) {
+        // A name tag keeps to its own element: at the right corner, clear of the letters and numbers
+        // at the left one, or else along the bottom edge, and further down only when all are taken.
+        const wide = badge.offsetWidth
+        const right = box.right - wide
+        const spots: [number, number][] = [
+          [right, box.top - 8],
+          [right, box.bottom - 6],
+          [box.left + (box.width - wide) / 2, box.bottom - 6],
+          [box.left, box.bottom - 6],
+        ]
+        own = put(...(spots.find(([left, top]) => !taken(put(left, top))) ?? spots[1]))
+        while ((hit = taken(own))) own = put(right, hit.bottom + 2)
+      } else {
+        // Elements that start at the same corner would hide each other's marker.
+        own = put(box.left - 8, box.top - 8)
+        while ((hit = taken(own))) own = put(hit.right + 2, own.top)
       }
       placed.push(own)
     }
@@ -351,7 +428,14 @@ const bridge = () => {
   const paint = () => {
     if (!document.body) return
     observer.disconnect()
-    const names = ['data-map-selected', 'data-map-changed', 'data-map-picked', 'data-map-state', 'data-map-action']
+    const names = [
+      'data-map-selected',
+      'data-map-changed',
+      'data-map-picked',
+      'data-map-state',
+      'data-map-action',
+      'data-map-part',
+    ]
     for (const name of names) document.querySelectorAll(`[${name}]`).forEach((el) => el.removeAttribute(name))
     for (const el of document.querySelectorAll('[data-map-hidden]')) {
       el.removeAttribute('data-map-hidden')
@@ -368,11 +452,21 @@ const bridge = () => {
       if (state && state !== 'default') selected.setAttribute('data-map-state', state)
     }
     tips.clear()
-    for (const { at, tip: text } of config.actions ? ((config.steps as { at: At; tip: string }[]) ?? []) : []) {
+    const steps = config.actions ? ((config.steps as { at: At; label: string; tip: string }[]) ?? []) : []
+    for (const { at, tip: text } of steps) {
       const el = find(at)
       if (!el) continue
       el.setAttribute('data-map-action', '')
       tips.set(el, [...(tips.get(el) ?? []), text])
+    }
+    const parts: Marker[] = []
+    for (const { id, label, tip: text } of (config.parts as { id: string; label: string; tip: string }[]) ?? []) {
+      // A page may make more of an element with a script: each is a copy to see.
+      for (const el of document.querySelectorAll(`[data-map-id=${quoted(id)}]`)) {
+        el.setAttribute('data-map-part', '')
+        tips.set(el, [...(tips.get(el) ?? []), text])
+        parts.push({ at: { id }, label, part: el })
+      }
     }
     tip()
     const wanted = JSON.stringify(config.scroll && config.selected)
@@ -380,7 +474,12 @@ const bridge = () => {
       scrolled = wanted
       selected.scrollIntoView({ block: 'nearest' })
     }
-    const missing = badges((config.markers as { at: At; label: string }[]) ?? [])
+    const missing = badges([
+      ...((config.markers as { at: At; label: string }[]) ?? []),
+      ...steps.map(({ at, label }) => ({ at, label, step: true })),
+      // Last, so that they are the ones to make way.
+      ...parts,
+    ])
     const report = JSON.stringify({ missing })
     if (report !== told) {
       told = report
@@ -388,6 +487,22 @@ const bridge = () => {
     }
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true })
   }
+  // Markers lie on the page, not in what scrolls inside it, so they are placed again.
+  let placing = 0
+  addEventListener(
+    'scroll',
+    () => {
+      if (placing || !marked.length) return
+      placing = requestAnimationFrame(() => {
+        placing = 0
+        observer.disconnect()
+        badges(marked)
+        tip()
+        observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true })
+      })
+    },
+    true,
+  )
   addEventListener('resize', () => paint())
   addEventListener('load', () => paint())
 
@@ -453,15 +568,19 @@ const bridge = () => {
 
 const STYLE = `
 [data-map-board] body { min-height: 100vh; box-sizing: border-box; background-image: radial-gradient(circle, rgba(100, 116, 139, 0.35) 1px, transparent 1.5px) !important; background-size: 16px 16px !important; }
-[data-map-hidden] { outline: 2px dashed #94a3b8; outline-offset: 2px; opacity: 0.7; }
+[data-map-hidden] { outline: 2px dashed #94a3b8; outline-offset: 2px; }
 [data-map-hover] { outline: 2px solid #2563eb !important; outline-offset: 1px; box-shadow: inset 0 0 0 100vmax rgba(37, 99, 235, 0.08) !important; cursor: crosshair !important; }
 [data-map-picked] { outline: 3px solid #2563eb !important; outline-offset: 2px; }
 [data-map-selected] { outline: 2px solid #7c3aed !important; outline-offset: 2px; }
-[data-map-action] { outline: 2px dashed #ea580c !important; outline-offset: 2px; }
+[data-map-action] { outline: 2px dashed #7c3aed !important; outline-offset: 2px; }
 [data-map-changed] { outline: 2px dashed #d97706 !important; outline-offset: 2px; }
-.map-note { position: absolute; z-index: 2147483646; max-width: 260px; padding: 6px 10px; border-radius: 8px; background: #7c2d12; color: #fff; font: 13px/1.5 system-ui, sans-serif; white-space: pre-wrap; pointer-events: none; }
+[data-map-part] { outline: 2px solid #0f766e !important; outline-offset: -2px; }
+[data-map-part][data-map-action] { outline: 2px dashed #7c3aed !important; outline-offset: 2px; box-shadow: 0 0 0 2px #0f766e !important; }
+.map-note { position: absolute; z-index: 2147483646; max-width: 260px; padding: 6px 10px; border-radius: 8px; background: #5b21b6; color: #fff; font: 13px/1.5 system-ui, sans-serif; white-space: pre-wrap; pointer-events: none; }
 .map-marker { position: absolute; z-index: 2147483647; min-width: 20px; padding: 0 4px; border-radius: 10px;
   background: #7c3aed; color: #fff; font: bold 12px/20px system-ui; text-align: center; pointer-events: none; }
+.map-step { border-radius: 4px; }
+.map-tag { z-index: 2147483645; border-radius: 4px; background: #0f766e; font: 600 11px/16px system-ui; white-space: nowrap; }
 `
 
 export function previewHtml(source: string): string {

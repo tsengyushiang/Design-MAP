@@ -17,11 +17,14 @@ export function DeviceBar({ width, onWidth }: { width: string; onWidth: (width: 
           key={size}
           className={size}
           style={{ width: `min(${bar}, 100%)` }}
+          title={`${t(`screens.${size}`)} ${label}`}
+          aria-label={`${t(`screens.${size}`)} ${label}`}
           aria-pressed={WIDTHS[size].width === width}
           onClick={() => onWidth(WIDTHS[size].width)}
         >
           <span>
-            {t(`screens.${size}`)} {label}
+            <span className="word">{t(`screens.${size}`)} </span>
+            {label}
           </span>
         </button>
       ))}

@@ -182,6 +182,28 @@ export function addComponentComment(system: string, input: NewComponentComment, 
   return comment
 }
 
+/**
+ * Adds the comments of another design system, as a project file carries them. One that is here
+ * already stays as it is here. What was carried out stays so; what still waits is measured against
+ * this system as it is now.
+ */
+export function restoreComponentComments(system: string, saved: Comment[]) {
+  const comments = listComments(system)
+  const same = (a: Comment, b: Comment) => a.time === b.time && a.component === b.component && a.comment === b.comment
+  const added = saved.filter((c) => c.component && !comments.some((own) => same(own, c)))
+  if (!added.length) return
+  const index = readIndex(system)
+  for (const { implemented, ...comment } of added) {
+    const id = comments.some((c) => c.id === comment.id) ? nextId(comments, 'c') : comment.id
+    const measured = implemented
+      ? // Nothing equals it, so it goes on showing as carried out.
+        { baseline: '' }
+      : { version: index[comment.component!]?.version, baseline: baselineOf(system, comment.component!) }
+    comments.push({ ...comment, id, ...measured })
+  }
+  save(system, comments)
+}
+
 export function updateComment(root: string, id: string, change: { status?: string }) {
   const comments = listComments(root)
   const comment = find(comments, id)

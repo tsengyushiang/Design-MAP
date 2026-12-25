@@ -1,6 +1,7 @@
 import path from 'node:path'
 import type { ActivityFailure, Failure, PromptRecord, SystemItem } from '../../shared/types.ts'
 import { readJson, writeJson } from '../lib/files.ts'
+import { config } from '../config.ts'
 import { isSystemFile } from './system.ts'
 import { RESENT } from './turns.ts'
 
@@ -44,7 +45,11 @@ export function systemRecords(projects: string[]): PromptRecord[] {
   const last = (record: PromptRecord) => record.calls.at(-1)!.time
   // One message can be in several: under a project, and with the system when it named none.
   const messages = new Map<string, PromptRecord>()
-  for (const record of projects.flatMap(listPrompts)) {
+  // What failed without a project is kept with the system.
+  const records = projects.flatMap((root) =>
+    root === config.systemDir ? withFailures(root, listPrompts(root)) : listPrompts(root),
+  )
+  for (const record of records) {
     const key = record.turn ?? record.id
     const other = messages.get(key)
     if (!other) messages.set(key, record)
@@ -55,8 +60,8 @@ export function systemRecords(projects: string[]): PromptRecord[] {
   }
   return [...messages.values()]
     .flatMap((record) => {
-      if (!record.calls.some((c) => c.system)) return []
-      const calls = record.calls.filter((c) => c.system || c.tool === 'report_done')
+      if (!record.calls.some((c) => c.system || c.error)) return []
+      const calls = record.calls.filter((c) => c.system || c.error || c.tool === 'report_done')
       return [{ ...record, calls, files: [] }]
     })
     .toSorted((a, b) => last(a).localeCompare(last(b)))
@@ -115,6 +120,27 @@ export function listFailures(root: string): ActivityFailure[] {
     // A message none of whose calls succeeded has no record.
     return { ...failure, message: record?.id ?? JSON.stringify([failure.prompt, failure.replyingTo]) }
   })
+}
+
+/**
+ * The messages with what their calls could not do, for people to see. Nothing else counts those
+ * calls: they are not stored with the message.
+ */
+export function withFailures(root: string, records: PromptRecord[]): PromptRecord[] {
+  const all = new Map(records.map((r) => [r.id, { ...r, calls: [...r.calls] }]))
+  for (const { message, prompt, replyingTo, time, tool, target, error } of listFailures(root)) {
+    if (!prompt) continue
+    let record = all.get(message)
+    // A message none of whose calls succeeded is shown all the same.
+    if (!record) {
+      record = { id: message, time, prompt, ...(replyingTo && { replyingTo }), calls: [], files: [] }
+      all.set(message, record)
+    }
+    record.calls.push({ time, tool, ...(target && { target }), error })
+  }
+  const last = (r: PromptRecord) => r.calls.at(-1)?.time ?? r.time
+  for (const record of all.values()) record.calls.sort((a, b) => a.time.localeCompare(b.time))
+  return [...all.values()].sort((a, b) => last(a).localeCompare(last(b)))
 }
 
 /** Adds one call, and the files it changed, to the message it came from. */

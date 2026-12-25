@@ -4,6 +4,8 @@ export interface Writing {
   text: string
   /** The elements pointed at. Each appears in the text as [label], and the label starts with its number. */
   refs: CommentRef[]
+  /** What was shown when the typing started. */
+  on?: string
 }
 
 export const NOTHING: Writing = { text: '', refs: [] }

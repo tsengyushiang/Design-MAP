@@ -43,10 +43,24 @@ synced.
 | `turns` | The short id that stands for a user's message in later calls |
 | `files` | `update_file`, `edit_file`, `delete_file`, `upload_asset`, `import_project` |
 | `check` | Keys, paths, broken references and steps |
+| `project` | Creates, finds and deletes project folders |
+| `workspace` | The open project, the state the app reads, changes to the system |
+| `templates` | What a new project and system start with, and the rules for agents |
+| `readme` | Keeps the rules in a project's README current |
+| `tokens`, `terminology` | The two YAML files; a project's own token values |
+| `comments` | Comments and the prompts made of them |
+| `prompts` | What was typed to agents, the calls made for it, failed calls |
+| `seen` | Refuses a write over a change the agent has not read |
+| `kit` | What an agent needs to start writing |
+| `snapshot` | What a call changed, and page revisions |
+| `archive` | The `.designmap` file |
+| `delivery` | The download for developers; takes its words from `src/i18n/locales` |
 | `migrate` | Moves projects and systems of earlier releases to feature and component folders |
 
-The web app has two areas, listed in `src/features/shell/pages.ts`: project pages (`#screens`)
-and system pages (`#system/components`; a project's as `#p/<name>/<page>`, and each request says which project it is for). The system area previews files under `/preview/~system/`.
+The web app has two areas, listed in `src/features/shell/pages.ts`: project pages (`#p/<name>/<page>`;
+`#overview`, the first, is the home, and an address without a project is given the open one) and system
+pages (`#system/components`). Each request says which project it is for. The system area previews
+files under `/preview/~system/`.
 
 ## Storage
 
@@ -54,8 +68,8 @@ Plain files, no database. `DATA_DIR` holds one folder per project (with its reco
 `.system/` for the design system and `.current`, the open project.
 
 No earlier states are kept. `services/snapshot.ts` compares the files before and after a call, to
-record what it changed, and zips a project for download. `services/archive.ts` writes and reads the
-`.designmap` file that holds a whole project.
+record what it changed. `services/delivery.ts` zips a project for download and
+`services/archive.ts` writes and reads the `.designmap` file that holds a whole project.
 
 ## Speed
 
@@ -66,7 +80,9 @@ a time.
 
 ## Preview
 
-A page is shown in a sandboxed frame without an origin, where the project's scripts run.
+A page is shown in a sandboxed frame without an origin, where the project's scripts run. Its
+content security policy lets it load from this server, `data:` and `blob:` only and connect nowhere;
+the app's own policy keeps the frame from going elsewhere.
 `preview/render.ts` adds one script first in the head on the way out. While annotating or frozen it
 catches events before the project hears them. It locates and marks elements (again when the page
 changes), holds states, delays timers while frozen, replays the clicks of a comment, forwards
@@ -80,7 +96,23 @@ position and takes it back after such a reload.
 
 `k8s.yaml`: one pod on Docker Desktop Kubernetes, a volume for `DATA_DIR` and an ingress for
 `localhost` (the app, and `/mcp` for agents). The source is handed over as a ConfigMap
-and built by an init container, so no image is built.
+and built by an init container, so no image is built. That container also runs the type check and
+the tests: a failure fails the deployment. The volume is 1 Gi, there is one pod, and it is replaced
+rather than rolled, so an update interrupts for a moment. `kubectl delete -f k8s.yaml` removes
+everything, data included: export what is to be kept first. `/healthz` answers the health check
+whatever the host name. A request body is at most 40 MB (an import file 200 MB).
+
+## Settings
+
+Read in `server/config.ts` from the environment:
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `PORT` | Port listened on | 4310 |
+| `HOST` | Address listened on | `127.0.0.1` |
+| `DATA_DIR` | Folder of projects and the design system | none: the system is in `~/.design-map/system` |
+| `ALLOWED_HOSTS` | Host names answered to, separated by commas | `127.0.0.1:<PORT>,localhost:<PORT>` |
+| `SEED_PROJECT` | The project whose design wins when the system is first made | none |
 
 ## Adding an operation
 
@@ -93,5 +125,6 @@ and built by an init container, so no image is built.
 ## Conventions
 
 - TypeScript strict mode. ESLint and Prettier; settings are in the repo root.
-- `sh scripts/check.sh` formats, lints, type-checks and tests inside a pod.
+- `sh scripts/check.sh` formats, lints, type-checks and tests inside a pod, and copies the formatted
+  files and `package-lock.json` back over yours.
 - `sh deploy.sh` builds and deploys to Docker Desktop Kubernetes.

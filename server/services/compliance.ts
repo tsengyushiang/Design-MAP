@@ -1,6 +1,15 @@
 import type { Problem, Term } from '../../shared/types.ts'
 import { AppError } from '../lib/errors.ts'
-import { allElements, attr, visibleTexts } from '../lib/html.ts'
+import {
+  allElements,
+  attr,
+  visibleTexts,
+  childElements,
+  classes,
+  descendants,
+  type Element,
+  fragmentRoot,
+} from '../lib/html.ts'
 import { componentNames, copiesIn, differs, parsePage, readPart, templateOf, type Parsed } from './components.ts'
 import { parseTerms, readTerminology } from './terminology.ts'
 
@@ -76,6 +85,92 @@ export function checkScreen(source: string, { terms, components }: Rules): Probl
   }
   for (const name of wrong) problems.push({ code: 'screenComponent', params: { name } })
   return problems
+}
+
+/** Parts of a table or a list of choices cannot be components of their own. */
+const PARTS = new Set(['tr', 'td', 'th', 'option'])
+
+/**
+ * Blocks of one tag and first class are of a kind, also where one lacks a part: it is a variant of
+ * the same component. Without a class only the same make-up tells.
+ */
+const kind = (el: Element) =>
+  classes(el).length
+    ? `${el.tagName}.${classes(el)[0]}`
+    : [el, ...childElements(el)].map((e) => [e.tagName, ...classes(e).sort()].join('.')).join('>')
+
+const partsOf = (el: Element) => childElements(el).map((e) => [e.tagName, ...classes(e).sort()].join('.'))
+
+/**
+ * Those of a kind that are built alike: at least two thirds of the parts of the smaller one are in
+ * the fullest. Others only share a class, as one for layout.
+ */
+function builtAlike(group: Element[]): Element[][] {
+  if (!group.length) return []
+  const fullest = group.reduce((a, b) => (childElements(b).length > childElements(a).length ? b : a))
+  const full = partsOf(fullest)
+  const like = (el: Element) => {
+    const rest = [...full]
+    const parts = partsOf(el)
+    const shared = parts.filter((part) => rest.includes(part) && rest.splice(rest.indexOf(part), 1)).length
+    // One without parts is only like others without any.
+    return el === fullest || (parts.length ? shared * 3 >= parts.length * 2 : !full.length)
+  }
+  return [group.filter(like), ...builtAlike(group.filter((el) => !like(el)))]
+}
+
+/**
+ * Blocks written out three or more times beside each other that are no component. One that has the
+ * outermost class of a component (`used`) is a copy of it written by hand.
+ */
+export function repeatedBlocks(source: string, used = new Set<string>()): { block: string; count: number }[] {
+  const found: { block: string; count: number }[] = []
+  const walk = (node: Element) => {
+    if (attr(node, 'data-map-component') !== undefined) return
+    const alike = new Map<string, Element[]>()
+    for (const child of childElements(node)) {
+      if (PARTS.has(child.tagName) || attr(child, 'data-map-component') !== undefined) continue
+      if (classes(child).some((name) => used.has(name))) continue
+      const key = kind(child)
+      alike.set(key, [...(alike.get(key) ?? []), child])
+    }
+    for (const group of [...alike.values()].flatMap(builtAlike)) {
+      const [first] = group
+      // Something with content of its own, not only links with an icon.
+      if (group.length >= 3 && group.some((el) => descendants(el).length >= 4))
+        found.push({ block: [first.tagName, ...classes(first).slice(0, 1)].join('.'), count: group.length })
+    }
+    childElements(node).forEach(walk)
+  }
+  allElements(source)
+    .filter((el) => el.tagName === 'body')
+    .forEach(walk)
+  return found
+}
+
+/** The outermost classes of the components a project has. */
+export function componentClasses({ components }: Rules): Set<string> {
+  return new Set(
+    [...components].flatMap(([name, parsed]) =>
+      parsed.variants.length ? classes(fragmentRoot(templateOf(parsed))) : [name],
+    ),
+  )
+}
+
+/**
+ * Refuses a write that adds repetition. What was repeated before may stay, so that an older screen
+ * can still be worked on.
+ */
+export function assertNoNewRepeats(system: string, before: string, after: string) {
+  const used = componentClasses(systemRules(system))
+  // Two places can hold blocks of one name: the larger count is what was there.
+  const had = new Map(
+    repeatedBlocks(before, used)
+      .toSorted((a, b) => a.count - b.count)
+      .map((r) => [r.block, r.count]),
+  )
+  const added = repeatedBlocks(after, used).find((r) => r.count > (had.get(r.block) ?? 0))
+  if (added) throw new AppError('repeatedBlock', added)
 }
 
 /** Refuses a screen that an agent wants to write against the system. */
