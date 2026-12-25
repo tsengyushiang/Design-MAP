@@ -77,6 +77,7 @@ const messages = {
   duplicateId: '{{file}}: id="{{id}}" is used twice, so scripts reach only the first',
   duplicateKey: '{{file}}: data-map-key "{{key}}" is used twice',
   removedKey: '{{file}}: data-map-key "{{key}}" was removed',
+  noSpec: 'No page of spec/ links to {{file}}: describe the screen there',
   brokenReference: '{{what}} points at an element that is no longer in {{file}}',
   missingFile: '{{file}}: {{path}} does not exist',
   absolutePath: '{{file}}: {{path}} must be a relative path, so the file works when double-clicked',

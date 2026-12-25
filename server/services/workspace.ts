@@ -7,6 +7,7 @@ import { writeAtomic } from '../lib/files.ts'
 import { componentComments, listComments, withImplemented } from './comments.ts'
 import { listComponents } from './components.ts'
 import { dropHistory, revisionOf } from './snapshot.ts'
+import { specFiles } from './spec.ts'
 import { checkScreen, systemRules } from './compliance.ts'
 import { isSeeded, seedSystem } from './seed.ts'
 import { migrateProject, migrateSystem } from './migrate.ts'
@@ -15,8 +16,8 @@ import { describeElements, readMap } from './map.ts'
 import { assertProject, isProject, projectRoot } from './project.ts'
 import { hiddenElements, screenNames, screenPath, syncScreens, writeIndex } from './screens.ts'
 import { parseTerms, readTerminology } from './terminology.ts'
-import { readTokens, readYaml } from './tokens.ts'
-import { lastFailureTime, listPrompts, readBrief } from './prompts.ts'
+import { readTokens } from './tokens.ts'
+import { lastFailureTime, listPrompts } from './prompts.ts'
 
 /** The project that is open. One at a time, shared by the app and agents. */
 let root: string | null = null
@@ -57,6 +58,15 @@ export function inProject<T>(dir: string | null, run: () => T): T {
   } finally {
     named = undefined
   }
+}
+
+/**
+ * Runs a request of the app on the project its address names, so that what one person looks at
+ * does not move what another sees. A name that is not there leaves no project open.
+ */
+export function viewing<T>(name: string, run: () => T): T {
+  const known = listProjects().includes(name)
+  return inProject(known ? path.join(config.dataDir!, name) : null, run)
 }
 
 /** Every project folder the server knows of. */
@@ -121,7 +131,8 @@ export function openProject(next: string) {
     clearTimeout(timer)
     timer = setTimeout(() => {
       try {
-        sync()
+        // Removed from outside: writing its index again would bring back an empty folder.
+        if (root && isProject(root)) sync()
         notify()
       } catch (error) {
         console.error('Sync failed:', error)
@@ -146,6 +157,7 @@ export function deleteProject(name: string) {
     fs.rmSync(path.join(dataDir, '.current'), { force: true })
   }
   fs.rmSync(dir, { recursive: true, force: true })
+  if (named === dir) named = null
   const next = listProjects()[0]
   if (wasOpen && next) openProject(path.join(dataDir, next))
 }
@@ -177,22 +189,13 @@ function orEmpty<T>(read: () => T[]): T[] {
   }
 }
 
-function orEmptyText(read: () => string): string {
-  try {
-    return read()
-  } catch {
-    return ''
-  }
-}
-
 /** The design system is there whether or not a project is open. */
 function systemState() {
+  const root = active()
   const system = config.systemDir
   return {
     tokens: orEmpty(() => readTokens(system)),
-    tokensYaml: orEmptyText(() => readYaml(system)),
     terms: orEmpty(() => parseTerms(readTerminology(system))),
-    terminologyYaml: readTerminology(system),
     systemRevision: revisionOf(system),
     components: orEmpty(() => listComponents(system, root)),
     componentComments: componentComments(system),
@@ -211,6 +214,7 @@ function violations(project: string) {
 }
 
 export function getState(): State {
+  const root = active()
   const base = { dataDir: config.dataDir, projects: listProjects(), path: root, ...systemState() }
   if (!root) {
     const map = { start: '', screens: [], interactions: [] }
@@ -220,7 +224,7 @@ export function getState(): State {
       hidden: {},
       comments: [],
       revision: '',
-      brief: '',
+      spec: [],
       prompts: [],
       failedAt: '',
       ...none,
@@ -244,7 +248,7 @@ export function getState(): State {
     }),
     projectComponentComments: componentComments(root),
     revision: revisionOf(root),
-    brief: readBrief(root),
+    spec: specFiles(root),
     prompts: listPrompts(root).slice(-100),
     failedAt: lastFailureTime(root),
   }

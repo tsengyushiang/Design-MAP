@@ -1,7 +1,6 @@
-import fs from 'node:fs'
 import path from 'node:path'
 import type { ActivityFailure, Failure, PromptRecord } from '../../shared/types.ts'
-import { readJson, writeAtomic, writeJson } from '../lib/files.ts'
+import { readJson, writeJson } from '../lib/files.ts'
 import { isSystemFile } from './system.ts'
 
 /**
@@ -14,7 +13,6 @@ import { isSystemFile } from './system.ts'
 const IDLE = 2 * 60 * 60 * 1000
 
 const file = (root: string) => path.join(root, '.map', 'prompts.json')
-const briefFile = (root: string) => path.join(root, '.map', 'brief.md')
 
 export const listPrompts = (root: string) => readJson<PromptRecord[]>(file(root), [])
 
@@ -63,11 +61,6 @@ export function listFailures(root: string): ActivityFailure[] {
     return { ...failure, message: record?.id ?? JSON.stringify([failure.prompt, failure.replyingTo]) }
   })
 }
-
-export const readBrief = (root: string) =>
-  fs.existsSync(briefFile(root)) ? fs.readFileSync(briefFile(root), 'utf8') : ''
-
-export const writeBrief = (root: string, brief: string) => writeAtomic(briefFile(root), brief)
 
 /** Adds one call, and the files it changed, to the message it came from. */
 export function recordCall(

@@ -260,6 +260,7 @@ summary:hover {
   border-bottom: 1px solid var(--ui-slate-200);
   background: var(--ui-white);
 }
+.tabs > button,
 .tabs > .button,
 .tabs > .chip {
   align-self: center;

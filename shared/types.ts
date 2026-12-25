@@ -20,6 +20,8 @@ export interface Term {
 export interface Screen {
   id: string
   file: string
+  /** Where the list of screens puts it, folders separated by "/". */
+  group?: string
 }
 
 /**
@@ -167,18 +169,24 @@ export interface State {
   name: string
   map: SiteMap
   tokens: Token[]
-  tokensYaml: string
   terms: Term[]
-  terminologyYaml: string
   comments: Comment[]
   componentComments: Comment[]
   /** The components the open project made itself, and the comments on them. */
   projectComponents: ComponentInfo[]
   projectComponentComments: Comment[]
   components: ComponentInfo[]
-  /** The brief of the open project, and what was typed to agents about it. */
-  brief: string
+  /** The pages of the specification, and what was typed to agents about the project. */
+  spec: SpecFile[]
   prompts: PromptRecord[]
+}
+
+export interface SpecFile {
+  file: string
+  /** The title of the page. */
+  title: string
+  /** It links to a screen that is not made yet. */
+  planned?: boolean
 }
 
 /** One message a person typed to an agent, and what came of it. */

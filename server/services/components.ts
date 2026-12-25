@@ -166,7 +166,10 @@ export function render(template: string, meta: Meta, copy?: { source: string; el
   const baseTop = base ? fragmentRoot(base) : undefined
 
   const walk = (t: Element, c: Element | undefined, b: Element | undefined, root: boolean) => {
-    const set = (name: string, value: string) => edits.push(setAttribute(template, t, name, value))
+    // The parser adds elements the source leaves out, such as <tbody>: there is nothing to mark.
+    const set = (name: string, value: string) => {
+      if (t.sourceCodeLocation) edits.push(setAttribute(template, t, name, value))
+    }
     for (const { name, value } of c?.attrs ?? []) {
       if (/^data-map-(component|component-version|variant)$/.test(name)) continue
       const wanted = attr(t, name)
@@ -388,7 +391,7 @@ function withWords(copy: string, words: Record<string, string>): string {
   const edits = [root, ...descendants(root)].flatMap((el) => {
     const prop = attr(el, 'data-map-prop')
     const text = prop ? words[prop] : el === root && !childElements(el).length ? words.text : undefined
-    const { startTag, endTag } = el.sourceCodeLocation!
+    const { startTag, endTag } = el.sourceCodeLocation ?? {}
     if (text === undefined || !startTag || !endTag) return []
     const safe = text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
     return [{ start: startTag.endOffset, end: endTag.startOffset, text: safe }]

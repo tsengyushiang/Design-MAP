@@ -18,3 +18,15 @@ export function parseComponentHref(hash: string): Shown {
     .map(decodeURIComponent)
   return { name, variant }
 }
+
+/** Listed above the components of the design system, and above a project's copies of them. */
+export const SHEETS = ['~tokens', '~terminology'] as const
+
+export type Sheet = (typeof SHEETS)[number]
+
+export const isSheet = (name: string): name is Sheet => (SHEETS as readonly string[]).includes(name)
+
+export const sheetLabel = (name: Sheet) => (name === '~tokens' ? 'tabs.tokens' : 'tabs.terminology')
+
+/** Asked for in a project that has made no component of its own. */
+export const NONE_OWN = '~own'

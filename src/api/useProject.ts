@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { State } from '../../shared/types.ts'
+import { readAddress, viewed } from '../features/shell/address.ts'
 import type { Act, ApiError } from './types.ts'
 
 /** The server state, kept up to date. `revision` grows when project files change. */
+/** Tells the server which project this page is about. */
+const about = (): Record<string, string> => {
+  const name = viewed()
+  return name ? { 'x-map-project': encodeURIComponent(name) } : {}
+}
+
 export function useProject() {
   const [state, setState] = useState<State | null>(null)
   const [revision, setRevision] = useState(0)
@@ -10,7 +17,11 @@ export function useProject() {
   const clearError = useCallback(() => setError(null), [])
 
   const load = useCallback(async () => {
-    const res = await fetch('/api/state')
+    readAddress()
+    const asked = viewed()
+    const res = await fetch('/api/state', { headers: about() })
+    // Another project may have been chosen while this one was read.
+    if (asked !== viewed()) return
     if (res.ok) setState(await res.json())
     else setError({ code: 'loadFailed' })
   }, [])
@@ -18,7 +29,7 @@ export function useProject() {
   const act = useCallback<Act>(async (action, args = {}) => {
     const res = await fetch(`/api/${action}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...about() },
       body: JSON.stringify(args),
     })
     const data = await res.json()
@@ -48,6 +59,19 @@ export function useProject() {
       clearTimeout(retry)
       events.close()
     }
+  }, [load])
+
+  // Another project in the address, as after choosing one or going back.
+  useEffect(() => {
+    let shown = viewed()
+    const follow = () => {
+      readAddress()
+      if (viewed() === shown && shown !== null) return
+      shown = viewed()
+      void load()
+    }
+    addEventListener('hashchange', follow)
+    return () => removeEventListener('hashchange', follow)
   }, [load])
 
   const files = state && [state.path, state.revision, state.systemRevision].join()

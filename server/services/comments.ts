@@ -8,7 +8,10 @@ import { attr, bodyElements, signature, textOf } from '../lib/html.ts'
 import { parsePage, readIndex, readPart } from './components.ts'
 import { describeElements, readMap } from './map.ts'
 import { screenNames, screenPath } from './screens.ts'
-import { readTokens } from './tokens.ts'
+import { isSpecFile, pageOf, specFiles } from './spec.ts'
+import { ownComponents } from './system.ts'
+import { readTerminology } from './terminology.ts'
+import { readTokens, readYaml } from './tokens.ts'
 
 /**
  * Comments on screens and on the project's own components are kept by the project, those on the
@@ -30,6 +33,22 @@ function tokensUsed(root: string, component: string): string {
   return JSON.stringify(readTokens(root).flatMap((t) => (used.has(t.name) ? [[t.name, t.value]] : [])))
 }
 
+/** What is commented on beside the components: the whole of the tokens or of the terminology. */
+const SHEETS = {
+  // Asked for before the project has a component of its own to comment on.
+  '~own': {
+    read: (root: string) => JSON.stringify(ownComponents(root)),
+    what: 'Components of this project: make what is asked for with create_component',
+  },
+  '~tokens': { read: readYaml, what: 'Design tokens of the design system (add_token, update_token, save_tokens)' },
+  '~terminology': { read: readTerminology, what: 'Terminology of the design system (save_terminology)' },
+}
+const sheetOf = (component: string) =>
+  Object.hasOwn(SHEETS, component) ? SHEETS[component as keyof typeof SHEETS] : undefined
+
+/** What a request about a component is measured against, to see that it was carried out. */
+const baselineOf = (root: string, component: string) => sheetOf(component)?.read(root) ?? tokensUsed(root, component)
+
 function find(comments: Comment[], id: string): Comment {
   const found = comments.find((c) => c.id === id)
   if (!found) throw new AppError('requestNotFound', { id })
@@ -41,7 +60,7 @@ const nextId = (comments: Comment[], prefix: string) =>
 
 /** How the elements carrying a request's ID look, or an empty string when none does. */
 function markOf(root: string, screen: string, id: string): string {
-  const page = path.join(root, screenPath(screen))
+  const page = path.join(root, pageOf(screen))
   if (!fs.existsSync(page)) return ''
   return bodyElements(fs.readFileSync(page, 'utf8'))
     .filter((el) => attr(el, 'data-map-rev') === id)
@@ -81,8 +100,9 @@ export function addComment(root: string, input: NewComment): Comment {
     screen = step.from
     ;({ element: elementId, item, key, selector } = step)
   }
-  if (!screenNames(root).includes(screen)) throw new AppError('screenNotFound')
-  const elements = bodyElements(fs.readFileSync(path.join(root, screenPath(screen)), 'utf8'))
+  const known = isSpecFile(screen) ? specFiles(root).map((s) => s.file) : screenNames(root)
+  if (!known.includes(screen)) throw new AppError('screenNotFound')
+  const elements = bodyElements(fs.readFileSync(path.join(root, pageOf(screen)), 'utf8'))
   // The first element of the body is the body itself.
   const element = elementId ? elements.find((e) => attr(e, 'data-map-id') === elementId) : elements[0]
   const anchor = element && attr(element, 'data-map-id')
@@ -133,8 +153,9 @@ export interface NewComponentComment {
 
 /** A request about a component, seen as one of its variants in one state. */
 export function addComponentComment(system: string, input: NewComponentComment, prefix = 'c'): Comment {
-  const source = readPart(system, input.component, 'html')
-  if (!source) throw new AppError('componentNotFound', {}, 404)
+  const sheet = sheetOf(input.component)
+  const source = sheet ? '' : readPart(system, input.component, 'html')
+  if (!sheet && !source) throw new AppError('componentNotFound', {}, 404)
   const parsed = parsePage(source, input.component)
   if (!input.comment?.trim()) throw new AppError('emptyComment')
   const comments = listComments(system)
@@ -150,7 +171,7 @@ export function addComponentComment(system: string, input: NewComponentComment, 
     elementText: (input.text ?? '').slice(0, 60),
     state: checkState(input.state, [...STATES, ...Object.keys(parsed.stateKeys)]),
     version: readIndex(system)[input.component]?.version ?? 1,
-    baseline: tokensUsed(system, input.component),
+    baseline: baselineOf(system, input.component),
     viewport: input.viewport || '1440x900',
     comment: input.comment.trim(),
     status: 'open',
@@ -179,7 +200,7 @@ export function updateComment(root: string, id: string, change: { status?: strin
     delete comment.resolvedAt
     if (comment.component) {
       comment.version = readIndex(root)[comment.component]?.version ?? 1
-      comment.baseline = tokensUsed(root, comment.component)
+      comment.baseline = baselineOf(root, comment.component)
     } else comment.baseline = markOf(root, comment.screen, comment.id)
   }
   save(root, comments)
@@ -225,7 +246,7 @@ function request(c: Comment, steps: Interaction[]): string {
   const trail = c.frozen?.trail.length
     ? `\nSeen after clicking: ${c.frozen.trail.map((t) => element(t, t.text)).join(', then ')}`
     : ''
-  const refs = (c.refs ?? []).map((r) => `\n[${r.label}] is data-map-id="${r.id}" in ${screenPath(r.screen)}`).join('')
+  const refs = (c.refs ?? []).map((r) => `\n[${r.label}] is data-map-id="${r.id}" in ${pageOf(r.screen)}`).join('')
   const match = c.reference ? `\nMatch the element: data-map-id="${c.reference}"` : ''
   return `Request ${c.id} (viewport ${c.viewport})\n${about}${trail}\nChange: ${c.comment}${refs}${match}`
 }
@@ -238,6 +259,7 @@ const REMINDER = `Rules:
 - Set data-map-rev="<request id>" on changed or new elements.
 - When an interaction is added, changed or removed, update the map (add_interaction, update_interaction, delete_interaction).
 - A new screen: create_screen, link to it, and add its steps. A change to a component: update_component.
+- Update the pages of spec/ that describe what changed, in the same go.
 - Use the words in terminology.yaml and the existing tokens and components. Ask before creating new ones.
 - Fix the warnings that writing returns.`
 
@@ -260,12 +282,16 @@ export function getPrompt(root: string | null, system: string, ids?: string[], p
     const requests = onScreens.filter((c) => c.screen === screen).map((c) => request(c, steps))
     const guide = steps.filter((s) => s.from === screen).map((s) => `- ${stepText(s)}`)
     const flow = guide.length ? `\n\nSteps on this screen (from map.json):\n${guide.join('\n')}` : ''
-    return `Screen: ${screenPath(screen)}\n\n${requests.join('\n\n')}${flow}`
+    return `${isSpecFile(screen) ? 'Specification page' : 'Screen'}: ${pageOf(screen)}\n\n${requests.join('\n\n')}${flow}`
   })
   for (const c of chosen.filter((c) => c.component)) {
     const at = [c.key && `data-map-key="${c.key}"`, c.selector && `selector "${c.selector}"`].filter(Boolean)
+    const sheet = sheetOf(c.component!)
+    const where = isComponentComment(c.id)
+      ? `components/${c.component}/ (of the design system)`
+      : `project-components/${c.component}/ (of this project)`
     blocks.push(
-      `Component: ${isComponentComment(c.id) ? `components/${c.component}/ (of the design system` : `project-components/${c.component}/ (of this project`})\n\nRequest ${c.id} (viewport ${c.viewport})\nVariant: ${c.variant}, state: ${c.state}${at.length ? `\nElement: ${at.join(' ')}` : ''}${c.elementText ? ` ("${c.elementText}")` : ''}\nChange: ${c.comment}${(c.refs ?? []).map(placed).join('')}`,
+      `${sheet ? sheet.what : `Component: ${where}`}\n\nRequest ${c.id} (viewport ${c.viewport})\nVariant: ${c.variant}, state: ${c.state}${at.length ? `\nElement: ${at.join(' ')}` : ''}${c.elementText ? ` ("${c.elementText}")` : ''}\nChange: ${c.comment}${(c.refs ?? []).map(placed).join('')}`,
     )
   }
 
@@ -340,7 +366,7 @@ export function componentComments(root: string): Comment[] {
     .filter((c) => c.component)
     .map((c) =>
       (index[c.component!]?.version ?? 0) > (c.version ?? 0) ||
-      (c.baseline !== undefined && tokensUsed(root, c.component!) !== c.baseline)
+      (c.baseline !== undefined && baselineOf(root, c.component!) !== c.baseline)
         ? { ...c, implemented: true }
         : c,
     )

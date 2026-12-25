@@ -68,7 +68,7 @@ spec:
             - name: DATA_DIR
               value: /data
             - name: ALLOWED_HOSTS
-              value: design-map.localhost,localhost
+              value: localhost
           ports:
             - containerPort: 4310
           readinessProbe:
@@ -113,22 +113,12 @@ metadata:
 spec:
   ingressClassName: nginx
   rules:
-    - host: design-map.localhost
+    # The app and agents share one address. Not a name under .localhost: only browsers resolve those.
+    - host: localhost
       http:
         paths:
           - path: /
             pathType: Prefix
-            backend:
-              service:
-                name: design-map
-                port:
-                  number: 80
-    # For agents: Node on Windows cannot resolve *.localhost names.
-    - host: localhost
-      http:
-        paths:
-          - path: /mcp
-            pathType: Exact
             backend:
               service:
                 name: design-map

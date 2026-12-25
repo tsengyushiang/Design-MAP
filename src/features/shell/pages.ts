@@ -1,12 +1,10 @@
 import type { ComponentType } from 'react'
 import type { PageProps } from '../../api/types.ts'
-import { BriefPage } from '../context/BriefPage.tsx'
 import { ComponentsPage } from '../components/ComponentsPage.tsx'
 import { ProjectComponentsPage } from '../components/ProjectComponentsPage.tsx'
 import { ScreensPage } from '../screens/ScreensPage.tsx'
+import { SpecPage } from '../spec/SpecPage.tsx'
 import { StatsPage } from '../stats/StatsPage.tsx'
-import { TerminologyPage } from '../terminology/TerminologyPage.tsx'
-import { TokensPage } from '../tokens/TokensPage.tsx'
 
 export interface PageInfo {
   Component: ComponentType<PageProps>
@@ -26,13 +24,11 @@ export const AREAS = {
   project: {
     screens: page(ScreensPage, 'screens'),
     components: page(ProjectComponentsPage, 'components', 'projectComponents'),
-    brief: page(BriefPage, 'brief'),
+    spec: page(SpecPage, 'spec'),
     stats: page(StatsPage, 'stats'),
   },
   /** The design system, which projects take a copy of. */
   system: {
-    tokens: page(TokensPage, 'tokens'),
-    terminology: page(TerminologyPage, 'terminology'),
     components: page(ComponentsPage, 'components'),
   },
 } satisfies Record<string, Record<string, PageInfo>>
@@ -41,7 +37,10 @@ export type Area = keyof typeof AREAS
 
 export const hrefOf = (area: Area, name: string) => (area === 'system' ? `#system/${name}` : `#${name}`)
 
+/** Where a project is made: the start page, with no project in view. */
+export const NEW_PROJECT = '#new'
+
 export const AREA_HOME: Record<Area, string> = {
   project: hrefOf('project', 'screens'),
-  system: hrefOf('system', 'tokens'),
+  system: hrefOf('system', 'components'),
 }

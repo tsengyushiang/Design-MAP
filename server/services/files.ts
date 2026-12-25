@@ -12,6 +12,7 @@ import { deleteScreenComments } from './comments.ts'
 import { locate, parseMap, readMap, stepProblems, writeMap } from './map.ts'
 import { createProject, isProject, projectRoot } from './project.ts'
 import { deleteScreen, screenNames, syncScreens, writeIndex } from './screens.ts'
+import { isSpecFile, undescribed } from './spec.ts'
 import { applySystem, BASE_FILE, isSystemFile, normalizeSystem } from './system.ts'
 import { addFont } from './tokens.ts'
 import { changeSystem, current, openProject } from './workspace.ts'
@@ -49,7 +50,8 @@ export function updateFile(file: string, content: string) {
   if (isSystemFile(relative)) throw new AppError('systemFile', { file })
   if (!TEXT_FILE.test(relative)) throw new AppError('textFileOnly')
   const isPage = /\.html$/i.test(relative)
-  if (isPage) assertFollowsSystem(root, content)
+  // The specification is prose about the screens, not one of them.
+  if (isPage && !isSpecFile(relative)) assertFollowsSystem(root, content)
   const before = readIfThere(target)
   const refs = holding(root)
   writeAtomic(target, isPage && before ? carryIds(before, content) : content)
@@ -58,6 +60,9 @@ export function updateFile(file: string, content: string) {
   const problems: Problem[] = [
     ...removedKeys(relative, before, content),
     ...fileProblems(root, relative),
+    ...(/^features\/[^/]+\/[^/]+\.html$/.test(relative)
+      ? undescribed(root).filter((p) => p.params.file === relative)
+      : []),
     ...broken(root, refs),
   ]
   if (relative === 'map.json') {
@@ -123,7 +128,7 @@ export function importProject({ project, files, map }: Import) {
     const added = component && !known.has(component[1]) ? { name: component[1], part: component[2] } : null
     if (!added && isSystemFile(relative)) throw new AppError('systemFile', { file })
     if (!TEXT_FILE.test(relative)) throw new AppError('textFileOnly')
-    if (!added && /\.html$/i.test(relative)) assertFollowsSystem(rules, content)
+    if (!added && /\.html$/i.test(relative) && !isSpecFile(relative)) assertFollowsSystem(rules, content)
     return { relative, content, added }
   })
 
@@ -154,6 +159,9 @@ export function importProject({ project, files, map }: Import) {
   const imported = own.some((e) => /^features\/([^/]+)\/\1\.html$/.test(e.relative))
   if (!existing && imported && !own.some((e) => e.relative === 'features/home/home.html')) {
     fs.rmSync(path.join(root, 'features/home'), { recursive: true, force: true })
+    // So does the page that described it.
+    if (!own.some((e) => e.relative === 'spec/index.html'))
+      fs.rmSync(path.join(root, 'spec/index.html'), { force: true })
   }
   syncScreens(root, root)
   writeIndex(root)

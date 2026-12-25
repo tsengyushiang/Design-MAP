@@ -19,7 +19,7 @@ const frozen = z.object({ trail: z.array(locator), hover: locator.optional(), fo
 const store = (id: string) => (comments.isComponentComment(id) ? config.systemDir : current())
 /** A comment on a component goes where the component is from. */
 const onComponent = <T extends NewComponentComment & { scope?: string }>(input: T) =>
-  input.scope !== 'system' && isOwn(input.component)
+  input.scope !== 'system' && (input.component === '~own' || isOwn(input.component))
     ? comments.addComponentComment(current(), input, 'p')
     : comments.addComponentComment(config.systemDir, input)
 

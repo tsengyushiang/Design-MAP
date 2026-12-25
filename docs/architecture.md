@@ -39,12 +39,13 @@ synced.
 | `pages` | Adds the links a page needs to shared files |
 | `screens` | Feature folders and `index.html` |
 | `map` | Steps of the usage guide |
+| `spec` | The pages of the project specification |
 | `files` | `update_file`, `delete_file`, `upload_asset`, `import_project` |
 | `check` | Keys, paths, broken references and steps |
 | `migrate` | Moves projects and systems of earlier releases to feature and component folders |
 
 The web app has two areas, listed in `src/features/shell/pages.ts`: project pages (`#screens`)
-and system pages (`#system/tokens`). The system area previews files under `/preview/~system/`.
+and system pages (`#system/components`; a project's as `#p/<name>/<page>`, and each request says which project it is for). The system area previews files under `/preview/~system/`.
 
 ## Storage
 
@@ -66,7 +67,7 @@ page without an origin does not have. Previews are reloaded only when files chan
 ## Deployment
 
 `k8s.yaml`: one pod on Docker Desktop Kubernetes, a volume for `DATA_DIR` and an ingress for
-`design-map.localhost` (and `localhost/mcp` for agents). The source is handed over as a ConfigMap
+`localhost` (the app, and `/mcp` for agents). The source is handed over as a ConfigMap
 and built by an init container, so no image is built.
 
 ## Adding an operation

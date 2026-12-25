@@ -5,7 +5,7 @@ import { STEP_TYPES, TRIGGERS } from '../../shared/constants.ts'
 import type { Interaction, Problem, SiteMap } from '../../shared/types.ts'
 import { AppError } from '../lib/errors.ts'
 import { listFiles, writeJson } from '../lib/files.ts'
-import { attr, bodyElements, textOf } from '../lib/html.ts'
+import { allElements, attr, bodyElements, textOf } from '../lib/html.ts'
 import { screenNames, screenPath } from './screens.ts'
 
 /**
@@ -68,13 +68,26 @@ function complete(steps: z.output<typeof step>[]): Interaction[] {
   return done.sort((a, b) => a.order - b.order)
 }
 
+/** What a screen says in <meta name="map:group">. */
+function groupOf(source: string): string {
+  const meta = allElements(source).find((el) => el.tagName === 'meta' && attr(el, 'name') === 'map:group')
+  return ((meta && attr(meta, 'content')) || '')
+    .split('/')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join('/')
+}
+
 export function readMap(root: string): SiteMap {
   const file = path.join(root, 'map.json')
   const stored = fs.existsSync(file) ? parseMap(fs.readFileSync(file, 'utf8')) : parseMap('{}')
   const names = screenNames(root)
   return {
     start: names.includes(stored.start ?? '') ? stored.start! : names.includes('home') ? 'home' : (names[0] ?? ''),
-    screens: names.map((id) => ({ id, file: screenPath(id) })),
+    screens: names.map((id) => {
+      const group = groupOf(fs.readFileSync(path.join(root, screenPath(id)), 'utf8'))
+      return { id, file: screenPath(id), ...(group && { group }) }
+    }),
     interactions: complete(stored.steps),
   }
 }

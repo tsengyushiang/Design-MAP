@@ -17,7 +17,9 @@ export function projectRoot(dataDir: string | null, input: string): string {
 
 /** The design system is copied in next, by applySystem. */
 export function createProject(root: string) {
-  if (fs.existsSync(root) && fs.readdirSync(root).length > 0) {
+  // What is left of a project that is gone shows in no list, so it must not hold on to the name.
+  const found = fs.existsSync(root) ? fs.readdirSync(root) : []
+  if (!found.every((name) => name === 'index.html' || name === '.map') || isProject(root)) {
     throw new AppError('projectNotEmpty')
   }
   for (const [file, content] of Object.entries(projectFiles)) writeAtomic(path.join(root, file), content)

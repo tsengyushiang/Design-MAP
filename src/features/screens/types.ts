@@ -42,6 +42,3 @@ const KINDS: Record<string, 'button' | 'link' | 'heading' | 'input' | 'text' | '
 
 /** A plain name for an HTML tag. */
 export const elementKind = (tag: string) => KINDS[tag] ?? 'area'
-
-/** Asks for a line of text. Returns undefined when cancelled or left empty. */
-export const ask = (question: string, value: string) => window.prompt(question, value)?.trim() || undefined

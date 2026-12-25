@@ -8,6 +8,7 @@ import { componentNames, parsePage, readPart, templateOf, componentDir, componen
 import { checkScreen, systemRules } from './compliance.ts'
 import { readMap, stepProblems } from './map.ts'
 import { screenNames, screenPath } from './screens.ts'
+import { isScreenPath, isSpecFile, pageOf, SPEC_DIR, specFiles, undescribed } from './spec.ts'
 
 /** Problems an agent should fix. They never stop a write. */
 export const messages = (problems: Problem[]) => problems.map((p) => errorMessage(p.code, p.params))
@@ -64,6 +65,8 @@ function referenceProblems(root: string, file: string, source: string): Problem[
       continue
     }
     const target = path.posix.join(path.posix.dirname(file), decodeURIComponent(value.split(/[?#]/)[0]))
+    // The specification may describe a screen before it is made.
+    if (isSpecFile(file) && isScreenPath(target)) continue
     if (target.startsWith('..') || !fs.existsSync(path.join(root, target))) {
       problems.push({ code: 'missingFile', params: { file, path: value } })
     }
@@ -85,6 +88,7 @@ function scriptProblems(file: string, source: string): Problem[] {
 /** What is wrong with one file of a project or of the design system. */
 export function fileProblems(root: string, file: string): Problem[] {
   const source = read(root, file)
+  if (isSpecFile(file)) return file.endsWith('.html') ? referenceProblems(root, file, source) : []
   if (file.endsWith('.html')) return [...keyProblems(file, source), ...referenceProblems(root, file, source)]
   return file.endsWith('.js') ? scriptProblems(file, source) : []
 }
@@ -125,7 +129,7 @@ export function references(root: string): Reference[] {
 }
 
 const idsOn = (root: string, screen: string) =>
-  new Set(bodyElements(read(root, screenPath(screen))).map((e) => attr(e, 'data-map-id')))
+  new Set(bodyElements(read(root, pageOf(screen))).map((e) => attr(e, 'data-map-id')))
 
 /** The references among `list` whose element is no longer there. */
 export function broken(root: string, list: Reference[]): Problem[] {
@@ -134,7 +138,7 @@ export function broken(root: string, list: Reference[]): Problem[] {
     if (!ids.has(screen)) ids.set(screen, idsOn(root, screen))
     return ids.get(screen)!.has(id)
       ? []
-      : [{ code: 'brokenReference' as const, params: { what, file: screenPath(screen) } }]
+      : [{ code: 'brokenReference' as const, params: { what, file: pageOf(screen) } }]
   })
 }
 
@@ -180,7 +184,7 @@ export function checkProject(system: string, root: string): Record<string, Probl
       ...map.interactions.filter((i) => !screens.has(i.from)).flatMap((i) => steps.get(i.id) ?? []),
       ...broken(
         root,
-        refs.filter((r) => !screens.has(r.screen)),
+        refs.filter((r) => !screens.has(r.screen) && !isSpecFile(r.screen)),
       ),
     ],
   ])
@@ -188,6 +192,17 @@ export function checkProject(system: string, root: string): Record<string, Probl
     const files = [componentFile(root, name, 'html'), componentFile(root, name, 'js')]
     found.push([componentDir(root, name), files.flatMap((f) => fileProblems(root, f))])
   }
+  found.push([
+    SPEC_DIR,
+    [
+      ...specFiles(root).flatMap((s) => fileProblems(root, s.file)),
+      ...undescribed(root),
+      ...broken(
+        root,
+        refs.filter((r) => isSpecFile(r.screen)),
+      ),
+    ],
+  ])
   return Object.fromEntries(found.filter(([, problems]) => problems.length))
 }
 

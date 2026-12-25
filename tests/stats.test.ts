@@ -1,3 +1,4 @@
+import { fileTree, kindOf, toolTree } from '../src/features/stats/tree.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buckets, byMessage, ranked, uncalled, failed } from '../src/features/stats/buckets.ts'
@@ -79,4 +80,35 @@ test('counts the same failure of one message once', () => {
       ['other', 1],
     ],
   )
+})
+
+test('puts files under their folders and tools under what they work on', () => {
+  const files = fileTree(['a.html', 'features/home/home.html', 'features/home/home.css', 'features/home/home.html'])
+  assert.deepEqual(
+    files.map((n) => [n.key, n.count]),
+    [
+      ['features/', 3],
+      ['a.html', 1],
+    ],
+  )
+  assert.deepEqual(
+    files[0].children![0].children!.map((n) => [n.name, n.count]),
+    [
+      ['home.html', 2],
+      ['home.css', 1],
+    ],
+  )
+  const tools = toolTree(
+    ['update_file', 'read_file', 'update_file', 'get_prompt'],
+    (k) => k,
+    (t) => t,
+  )
+  assert.deepEqual(
+    tools.map((n) => [n.key, n.count]),
+    [
+      ['group:files', 3],
+      ['group:comments', 1],
+    ],
+  )
+  assert.equal(kindOf('sync_design_system'), 'system')
 })

@@ -39,6 +39,8 @@ export function ScreensPage({ state, act, revision }: PageProps) {
   })
   if (!active) return null
   const commentsOn = (name: string) => state.comments.filter((c) => c.screen === name)
+  // Those on the specification are seen there.
+  const onScreens = state.comments.filter((c) => !c.screen.startsWith('spec/'))
 
   const go = (name: string) => {
     if (name === active.id) return
@@ -86,9 +88,7 @@ export function ScreensPage({ state, act, revision }: PageProps) {
     <main className="screens">
       <ScreenList
         state={state}
-        act={act}
         active={active.id}
-        editable
         onOpen={(name) => {
           setStep('')
           go(name)
@@ -138,13 +138,13 @@ export function ScreensPage({ state, act, revision }: PageProps) {
         <Activity
           state={state}
           act={act}
-          comments={state.comments}
+          comments={onScreens}
           missing={missing}
           screen={active.id}
           selected={marking.selected?.at.id}
           onShow={showComment}
         >
-          {map.screens.length === 1 && !state.comments.length && <FirstHint project={state.name} />}
+          {map.screens.length === 1 && !onScreens.length && <FirstHint project={state.name} />}
         </Activity>
         <div className="dock">
           <Composer

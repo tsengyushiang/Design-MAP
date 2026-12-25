@@ -8,8 +8,9 @@ import { Composer } from '../screens/Composer.tsx'
 import { HandOff } from '../screens/HandOff.tsx'
 import { Stage } from '../screens/Stage.tsx'
 import { useMarking } from '../screens/useMarking.ts'
-import { ComponentTree } from './ComponentTree.tsx'
-import { componentHref, parseComponentHref } from './route.ts'
+import { ComponentTree, type Group } from './ComponentTree.tsx'
+import { componentHref, isSheet, NONE_OWN, parseComponentHref, SHEETS, type Sheet } from './route.ts'
+import { readAddress } from '../shell/address.ts'
 
 const placeOf = (name: string, variant = '') => `components/${name}/${variant}`
 
@@ -19,12 +20,12 @@ const placeOf = (name: string, variant = '') => `components/${name}/${variant}`
  * it is changed, and commented on, in the design system.
  */
 export function ComponentsPage({ state, act, revision, own = false }: PageProps & { own?: boolean }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { notify } = useFeedback()
-  const [asked, setAsked] = useState(() => parseComponentHref(location.hash))
+  const [asked, setAsked] = useState(() => parseComponentHref(readAddress()))
 
   useEffect(() => {
-    const follow = () => setAsked(parseComponentHref(location.hash))
+    const follow = () => setAsked(parseComponentHref(readAddress()))
     addEventListener('hashchange', follow)
     return () => removeEventListener('hashchange', follow)
   }, [])
@@ -32,24 +33,44 @@ export function ComponentsPage({ state, act, revision, own = false }: PageProps 
   const components = own ? state.projectComponents : state.components
   const comments = own ? state.projectComponentComments : state.componentComments
   // Without one asked for, a project starts with what it made itself.
-  const component =
-    components.find((c) => c.name === asked.name) ?? components.find((c) => c.from === 'project') ?? components[0]
-  const variant = component?.variants.find((v) => v.id === asked.variant)?.id ?? component?.variants[0]?.id ?? ''
-  const place = placeOf(component?.name ?? '', variant)
-  const copy = component?.from === 'system'
+  const found = components.find((c) => c.name === asked.name)
+  // Without one asked for, a project starts with what it made itself.
+  const group: Group = !own
+    ? 'system'
+    : asked.name === NONE_OWN
+      ? 'project'
+      : isSheet(asked.name)
+        ? 'system'
+        : (found?.from ?? (components.some((c) => c.from === 'project') ? 'project' : 'system'))
+  // The design system, and a copy of it, open on the tokens, the first of the list.
+  const sheet: Sheet | undefined =
+    group === 'project' || found ? undefined : isSheet(asked.name) ? asked.name : SHEETS[0]
+  const component = sheet ? undefined : (found ?? components.find((c) => c.from === group))
+  const variant = sheet
+    ? 'default'
+    : (component?.variants.find((v) => v.id === asked.variant)?.id ?? component?.variants[0]?.id ?? '')
+  const name = sheet ?? component?.name ?? ''
+  const place = placeOf(name, variant)
+  // A project's copy of the design system is only looked at here.
+  const copy = own && group === 'system'
   const marking = useMarking({
     off: copy,
-    draftKey: `${own ? state.path : 'system'}\0components\0${component?.name}`,
+    draftKey: `${own ? state.path : 'system'}\0components\0${name}`,
     place,
     revision,
   })
 
-  if (!component) return <main className="page">{t(own ? 'components.emptyOwn' : 'components.empty')}</main>
-  const mine = comments.filter((c) => c.component === component.name)
+  const mine = comments.filter((c) => c.component === name)
 
   const add = async () => {
     const scope = own ? undefined : 'system'
-    const input = { ...marking.input(), screen: undefined, component: component.name, variant, scope }
+    const input = {
+      ...marking.input(),
+      screen: undefined,
+      component: name || NONE_OWN,
+      variant: variant || 'default',
+      scope,
+    }
     if ((await act('add_comment', input)) === undefined) return
     marking.done()
     notify(t('notice.commentAdded'))
@@ -64,35 +85,51 @@ export function ComponentsPage({ state, act, revision, own = false }: PageProps 
     <main className="screens">
       <ComponentTree
         components={components}
+        group={group}
         own={own}
-        name={component.name}
+        name={name}
         variant={variant}
         comments={
           new Map(
-            components.map((c) => [c.name, comments.filter((x) => x.component === c.name && !x.implemented).length]),
+            [...SHEETS, ...components.map((c) => c.name)].map((of) => [
+              of,
+              comments.filter((x) => x.component === of && !x.implemented).length,
+            ]),
           )
         }
       />
-      <Stage
-        {...marking.stage}
-        viewOnly={copy}
-        path={`${component.from === 'project' ? 'project-components' : 'components'}/${component.name}/${component.name}.html`}
-        version={own ? undefined : 'system'}
-        query={`?variant=${encodeURIComponent(variant)}`}
-        revision={revision + marking.reload}
-        config={marking.config(mine.filter((c) => c.variant === variant))}
-        onMessage={marking.onMessage}
-      >
-        <dl className="facts">
-          <dt>{component.name}</dt>
-          <dd>{component.description || t('components.noDescription')}</dd>
-          <dd className="muted">
-            {component.classes.map((c) => `.${c}`).join(' ')}
-            {/* The design system belongs to no project, so there is nothing to count there. */}
-            {own && ` · ${t('components.used', { count: component.copies.length })}`}
-          </dd>
-        </dl>
-      </Stage>
+      {!name ? (
+        <section className="stage">
+          <p className="muted">{t('components.emptyOwn')}</p>
+        </section>
+      ) : (
+        <Stage
+          {...marking.stage}
+          viewOnly={copy}
+          path={
+            component
+              ? `${component.from === 'project' ? 'project-components' : 'components'}/${name}/${name}.html`
+              : `${name}.html`
+          }
+          version={own ? undefined : 'system'}
+          query={component ? `?variant=${encodeURIComponent(variant)}` : `?lang=${i18n.language}`}
+          revision={revision + marking.reload}
+          config={marking.config(mine.filter((c) => c.variant === variant))}
+          onMessage={marking.onMessage}
+        >
+          {component && (
+            <dl className="facts">
+              <dt>{component.name}</dt>
+              <dd>{component.description || t('components.noDescription')}</dd>
+              <dd className="muted">
+                {component.classes.map((c) => `.${c}`).join(' ')}
+                {/* The design system belongs to no project, so there is nothing to count there. */}
+                {own && ` · ${t('components.used', { count: component.copies.length })}`}
+              </dd>
+            </dl>
+          )}
+        </Stage>
+      )}
       {/* The same column as beside a screen. A copy of a system component is not commented on here. */}
       <aside>
         <Activity
@@ -103,19 +140,19 @@ export function ComponentsPage({ state, act, revision, own = false }: PageProps 
           screen=""
           selected={marking.selected?.at.id}
           onShow={show}
-        >
-          {copy && (
-            <p>
-              <a href={componentHref({ name: component.name, variant }, false)}>{t('components.inSystem')}</a>
-            </p>
-          )}
-        </Activity>
-        {!copy && (
+        />
+        {/* Where the comment box is otherwise: what takes its place says where to write instead. */}
+        {copy ? (
+          <p className="dock">
+            <a href={componentHref({ name, variant }, false)}>{t('components.inSystem')}</a>
+          </p>
+        ) : (
           <div className="dock">
             <Composer
               {...marking.composer}
               selected={marking.selected?.screen === place ? marking.selected : null}
               component
+              newComponent={!name}
               onClear={() => marking.setSelected(null)}
               onSubmit={() => void add()}
             />

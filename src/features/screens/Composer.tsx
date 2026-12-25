@@ -14,6 +14,10 @@ interface Props {
   step?: string
   /** It is a variant of a component that is shown, not a screen. */
   component?: boolean
+  /** There is none to comment on yet: the request is for one to be made. */
+  newComponent?: boolean
+  /** It is a page of the specification that is shown. */
+  page?: boolean
   onClear: () => void
   /** Told where the cursor is, which is where a clicked element goes. */
   onCursor: (at: number) => void
@@ -67,7 +71,15 @@ export function Composer(props: Props) {
         rows={3}
         aria-label={t('screens.comment')}
         placeholder={t(
-          selected ? 'screens.commentHint' : props.component ? 'components.wholeHint' : 'screens.wholeHint',
+          selected
+            ? 'screens.commentHint'
+            : props.newComponent
+              ? 'components.newHint'
+              : props.component
+                ? 'components.wholeHint'
+                : props.page
+                  ? 'spec.wholeHint'
+                  : 'screens.wholeHint',
         )}
         value={writing.text}
         onChange={(e) => onWriting({ ...writing, text: e.target.value })}

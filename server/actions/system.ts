@@ -44,10 +44,6 @@ export const systemActions = {
     (a) => changeSystem((dir) => tokens.saveYaml(dir, a.yaml, [dir])),
     agent,
   ),
-  add_font: define('Upload a font', { family: text, filename: text, data: text }, (a) =>
-    changeSystem((dir) => tokens.addFont(dir, a.family, a.filename, a.data)),
-  ),
-
   get_terminology: define(
     'The words to use in screens, as YAML',
     { scope },

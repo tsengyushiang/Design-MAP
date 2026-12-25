@@ -1,7 +1,9 @@
 import { useTranslation } from 'react-i18next'
 import type { Comment } from '../../../shared/types.ts'
 import type { Act } from '../../api/types.ts'
+import { ICONS } from '../../components/icons.ts'
 import { shorten } from '../../components/text.ts'
+import { isSheet, NONE_OWN, sheetLabel } from '../components/route.ts'
 
 interface Props {
   act: Act
@@ -10,13 +12,6 @@ interface Props {
   /** Its element is not on screen. */
   missing?: boolean
   onShow: (comment: Comment) => void
-}
-
-/** Line drawings on a 16 by 16 grid. */
-const ICONS = {
-  show: 'M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8ZM8 9.8a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6Z',
-  again: 'M13.5 8a5.5 5.5 0 1 1-1.6-3.9M12.5 1.5v3h-3',
-  remove: 'M2.5 4h11M6 4V2.5h4V4M4 4l.6 9.5h6.8L12 4M6.8 6.5v4.5M9.2 6.5v4.5',
 }
 
 export function CommentCard({ act, comment, selected, missing, onShow }: Props) {
@@ -52,7 +47,7 @@ export function CommentCard({ act, comment, selected, missing, onShow }: Props) 
             </span>
           ))}
         {comment.step && <span className="chip">{t('guide.onStep')}</span>}
-        {comment.variant && <span className="chip">{comment.variant}</span>}
+        {comment.variant && !comment.component?.startsWith('~') && <span className="chip">{comment.variant}</span>}
         <span className="actions">
           {button('show', t('screens.show'), () => onShow(comment))}
           {status === 'resolved' &&
@@ -66,9 +61,18 @@ export function CommentCard({ act, comment, selected, missing, onShow }: Props) 
       <p className="muted">
         {/* The column lists every component's comments, so each says which one it is about. */}
         {comment.component
-          ? [comment.component, comment.elementText && shorten(comment.elementText)].filter(Boolean).join(' · ')
+          ? [
+              isSheet(comment.component)
+                ? t(sheetLabel(comment.component))
+                : comment.component === NONE_OWN
+                  ? t('components.from.project')
+                  : comment.component,
+              isSheet(comment.component) ? comment.key : comment.elementText && shorten(comment.elementText),
+            ]
+              .filter(Boolean)
+              .join(' · ')
           : comment.whole
-            ? t('screens.onWhole')
+            ? t(comment.screen.startsWith('spec/') ? 'spec.onWhole' : 'screens.onWhole')
             : comment.elementText
               ? t('screens.on', { text: shorten(comment.elementText) })
               : t('screens.onElement')}

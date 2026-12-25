@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, type ComponentPropsWithRef } from 'react'
 import type { Frozen, Locator } from '../../shared/types.ts'
+import { viewed } from '../features/shell/address.ts'
 import { featurePath } from '../features/shell/screenLink.ts'
 
 export interface PreviewMessage {
   type: 'ready' | 'select' | 'key' | 'frozen' | 'located'
   /** The screen the page now shows: links inside it lead to others. */
   screen: string
+  /** The file of the page it now shows. */
+  page: string
   /** The element that was clicked. */
   at: Locator
   tag: string
@@ -70,7 +73,8 @@ export function Preview({
     setAsked((n) => n + 1)
   }, [path])
 
-  const prefix = version ? `~${version}/` : ''
+  const project = viewed()
+  const prefix = version ? `~${version}/` : project ? `~p/${encodeURIComponent(project)}/` : ''
   const apply = () => frame.current?.contentWindow?.postMessage({ map: true, ...latest.current.config }, '*')
 
   useEffect(() => {
@@ -79,6 +83,7 @@ export function Preview({
       if (event.data.type === 'ready') {
         ready.current = true
         if (event.data.screen) showing.current = featurePath(event.data.screen)
+        else if (event.data.page?.startsWith('spec/')) showing.current = event.data.page
         apply()
       }
       latest.current.onMessage?.(event.data)

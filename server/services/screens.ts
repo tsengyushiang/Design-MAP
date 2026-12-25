@@ -30,10 +30,12 @@ export function readScreen(root: string, name: string): string {
 /** Adds missing element IDs to every screen. IDs are unique in the project. */
 export function ensureIds(root: string) {
   const seen = new Set<string>()
-  for (const name of screenNames(root)) {
-    const source = fs.readFileSync(screenFile(root, name), 'utf8')
+  // Pages of the specification are commented on like screens are.
+  const pages = [...screenNames(root).map(screenPath), ...listFiles(root, 'spec').filter((f) => f.endsWith('.html'))]
+  for (const page of pages) {
+    const source = fs.readFileSync(path.join(root, page), 'utf8')
     const next = addIds(source, seen)
-    if (next !== source) writeAtomic(screenFile(root, name), next)
+    if (next !== source) writeAtomic(path.join(root, page), next)
   }
 }
 
@@ -62,9 +64,12 @@ export function writeIndex(root: string) {
   const links = screenNames(root)
     .map((n) => `      <li><a href="features/${encodeURIComponent(n)}/${encodeURIComponent(n)}.html">${n}</a></li>`)
     .join('\n')
+  const spec = fs.existsSync(path.join(root, 'spec/index.html'))
+    ? '\n    <p><a href="spec/index.html">專案規格</a></p>'
+    : ''
   const next = page(
     path.basename(root),
-    `  <main class="card">\n    <h1>${path.basename(root)}</h1>\n    <ul>\n${links}\n    </ul>\n  </main>`,
+    `  <main class="card">\n    <h1>${path.basename(root)}</h1>\n    <ul>\n${links}\n    </ul>${spec}\n  </main>`,
   ).replace(
     '  <title>',
     `  ${GENERATOR}\n  <link rel="stylesheet" href="styles/tokens.css">\n  <link rel="stylesheet" href="styles/base.css">\n  <link rel="stylesheet" href="components/card/card.css">\n  <title>`,
@@ -111,11 +116,14 @@ export function renameScreen(root: string, name: string, to: string) {
   const folder = vacant(root, to)
   fs.renameSync(from, folder)
   renameOwnFiles(folder, name, to)
-  // Links from other features follow.
-  for (const file of listFiles(root, 'features').filter((f) => /\.(html|js)$/.test(f))) {
+  // Links from other features and from the specification follow.
+  const linking = [...listFiles(root, 'features'), ...listFiles(root, 'spec')]
+  for (const file of linking.filter((f) => /\.(html|js)$/.test(f))) {
     const full = path.join(root, file)
     const source = fs.readFileSync(full, 'utf8')
-    const next = source.replaceAll(`../${name}/${name}.html`, `../${to}/${to}.html`)
+    const next = source
+      .replaceAll(`../${name}/${name}.html`, `../${to}/${to}.html`)
+      .replaceAll(`features/${name}/${name}.html`, `features/${to}/${to}.html`)
     if (next !== source) writeAtomic(full, next)
   }
   if (map.start === name) map.start = to

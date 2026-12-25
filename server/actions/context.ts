@@ -1,25 +1,26 @@
 import path from 'node:path'
 import * as prompts from '../services/prompts.ts'
+import { specFiles } from '../services/spec.ts'
 import { current, isOpen, projectDirs } from '../services/workspace.ts'
-import { define, text } from './define.ts'
+import { define } from './define.ts'
 
 const agent = { mcp: true }
 
-/** What someone new to the project needs: its brief and what was asked last. */
+/** What someone new to the project needs: the pages of its specification and what was asked last. */
 function context() {
-  if (!isOpen()) return { project: null, brief: '', prompts: [] }
+  if (!isOpen()) return { project: null, spec: [], prompts: [] }
   const root = current()
   const recent = prompts.listPrompts(root).slice(-8)
   return {
     project: path.basename(root),
-    brief: prompts.readBrief(root),
+    spec: specFiles(root),
     prompts: recent.map(({ time, prompt, replyingTo, files }) => ({ time, prompt, replyingTo, files })),
   }
 }
 
 export const contextActions = {
   get_context: define(
-    'The brief of the project and the latest messages people sent about it, with the files each changed. Call it before deciding anything',
+    'The pages of the project specification (read_file them) and the latest messages people sent about the project, with the files each changed. Call it before deciding anything',
     {},
     context,
     agent,
@@ -52,10 +53,4 @@ export const contextActions = {
         }),
     )
   }),
-  update_brief: define(
-    'Replace the brief of the project (Markdown, a few hundred words): what the product is, who it is for, decisions and their reasons, what is left to do',
-    { brief: text },
-    ({ brief }) => prompts.writeBrief(current(), brief),
-    agent,
-  ),
 }

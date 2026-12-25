@@ -259,7 +259,21 @@ IDs
 Usage guide (the map)
 - Every interaction has a step: the element (its data-map-key), the trigger, what comes of it, and
   notes. Update the map whenever interactions are added, changed or removed.
-- After writing, fix the warnings that come back before saying that a comment is done.`
+- After writing, fix the warnings that come back before saying that a comment is done.
+
+Specification
+- spec/ holds the project specification as HTML pages, read by people in the app and delivered with
+  the project. Keep it finely divided: spec/index.html links to everything, then one page for each
+  screen and one for each topic (data, rules, decisions, what is left). Give each a <title>.
+- Put the pages in folders by subject (spec/<subject>/<page>.html, deeper when it helps): the app
+  shows the folders as a tree.
+- Each page links styles/tokens.css and styles/base.css, and links the other pages and the screens
+  it describes, all with addresses relative to its own folder. A link to a screen that is not made
+  yet is fine: the app marks the page until the screen exists.
+- A screen says where the list of screens puts it with <meta name="map:group" content="Subject">
+  in its head, levels separated by "/". Group screens as soon as there are more than a few.
+- A change to a screen is not finished until the pages that describe it say the same: do both in
+  one go, without being asked. Write them in the language of the user.`
 
 /** Files of a new project. The design system is copied in next to them. */
 export const projectFiles: Record<string, string> = {
@@ -271,6 +285,25 @@ export const projectFiles: Record<string, string> = {
     <button class="button" type="button" data-map-key="primary">Primary button</button>
   </main>`,
   ),
+  'spec/index.html': `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Overview</title>
+  <link rel="stylesheet" href="../styles/tokens.css">
+  <link rel="stylesheet" href="../styles/base.css">
+</head>
+<body>
+  <main class="card">
+    <h1>Overview</h1>
+    <ul>
+      <li><a href="../features/home/home.html">Home</a>: the first screen.</li>
+    </ul>
+  </main>
+</body>
+</html>
+`,
   'README.md': `# Rules for agents\n\n${RULES}\n`,
 }
 

@@ -3,15 +3,14 @@ import { useTranslation } from 'react-i18next'
 import type { ActivityCall, ActivityFailure } from '../../../shared/types.ts'
 import type { PageProps } from '../../api/types.ts'
 import { ActivityChart } from './ActivityChart.tsx'
-import { bucketOf, buckets, byMessage, failed, ranked, uncalled, type By } from './buckets.ts'
+import { bucketOf, buckets, byMessage, failed, uncalled, type By } from './buckets.ts'
 import { Failures } from './Failures.tsx'
 import { Messages } from './Messages.tsx'
-import { RankChart } from './RankChart.tsx'
+import { TreeChart } from './TreeChart.tsx'
+import { fileTree, kindOf, toolTree } from './tree.ts'
 import { Unused } from './Unused.tsx'
 
-const LISTED = 10
-
-/** A bar picked in one of the rankings, or a failure. */
+/** A row picked in one of the trees, or a failure. */
 interface Picked {
   kind: 'tool' | 'file' | 'failure'
   key: string
@@ -76,9 +75,12 @@ export function StatsPage({ state, act }: PageProps) {
   const listed = picked !== null || at !== null
   const behind =
     picked?.kind === 'tool'
-      ? inTime.filter((c) => c.tool === picked.key)
+      ? inTime.filter((c) => c.tool === picked.key || `group:${kindOf(c.tool)}` === picked.key)
       : picked?.kind === 'file'
-        ? inTime.filter((c) => c.files.includes(picked.key))
+        ? // A folder stands for every file under it.
+          inTime.filter((c) =>
+            c.files.some((f) => (picked.key.endsWith('/') ? f.startsWith(picked.key) : f === picked.key)),
+          )
         : picked?.kind === 'failure'
           ? inTime.filter((c) => c.message === failure?.message)
           : inTime
@@ -129,24 +131,23 @@ export function StatsPage({ state, act }: PageProps) {
           ))}
         </dl>
         <div className="board">
-          <RankChart
+          <TreeChart
             title={t('stats.byTool')}
             selected={keyOf('tool')}
-            onSelect={(row) => pick({ kind: 'tool', key: row.key, label: row.name })}
-            rows={ranked(inTime.map((c) => c.tool)).map(({ name, count }) => ({
-              key: name,
+            onSelect={(node) => pick({ kind: 'tool', key: node.key, label: node.name })}
+            nodes={toolTree(
+              inTime.map((c) => c.tool),
+              (kind) => t(`stats.kind.${kind}` as 'stats.kind.other'),
               // Beside a file name "read" is enough; in a list of tools it has to say what.
-              name: t([`stats.tool.${name}`, `context.tool.${name}`] as unknown as 'context.tool.update_file', name),
-              count,
-            }))}
+              (name) =>
+                t([`stats.tool.${name}`, `context.tool.${name}`] as unknown as 'context.tool.update_file', name),
+            )}
           />
-          <RankChart
+          <TreeChart
             title={t('stats.byFile')}
             selected={keyOf('file')}
-            onSelect={(row) => pick({ kind: 'file', key: row.key, label: row.name })}
-            rows={ranked(inTime.flatMap((c) => c.files))
-              .slice(0, LISTED)
-              .map((file) => ({ key: file.name, ...file }))}
+            onSelect={(node) => pick({ kind: 'file', key: node.key, label: node.key })}
+            nodes={fileTree(inTime.flatMap((c) => c.files))}
           />
         </div>
         <Failures

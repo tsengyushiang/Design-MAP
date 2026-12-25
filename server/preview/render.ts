@@ -381,7 +381,8 @@ const bridge = () => {
       if (variant && section.dataset.variant !== variant) section.style.display = 'none'
     }
     const match = /features\/([^/]+)\/\1\.html$/.exec(location.pathname)
-    send({ type: 'ready', screen: match ? decodeURIComponent(match[1]) : '' })
+    const page = decodeURIComponent(location.pathname.replace(/^\/preview\/(~p\/[^/]+\/)?/, ''))
+    send({ type: 'ready', screen: match ? decodeURIComponent(match[1]) : '', page })
   })
 }
 

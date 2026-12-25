@@ -85,6 +85,7 @@ Rules:
 - Set data-map-rev="<request id>" on changed or new elements.
 - When an interaction is added, changed or removed, update the map (add_interaction, update_interaction, delete_interaction).
 - A new screen: create_screen, link to it, and add its steps. A change to a component: update_component.
+- Update the pages of spec/ that describe what changed, in the same go.
 - Use the words in terminology.yaml and the existing tokens and components. Ask before creating new ones.
 - Fix the warnings that writing returns.
 ```
@@ -98,7 +99,6 @@ is a folder of its own, `.system`; each project holds a copy. No earlier states 
 ```
 .map/
   comments.json     all comments
-  brief.md          design brief of the project
   prompts.json      messages typed to agents, the calls made for them and the files changed
   failures.json     failed calls of agents
 ```
@@ -195,6 +195,7 @@ my-project/
     base.css          global base styles
   assets/             images and fonts
   terminology.yaml    words to use
+  spec/               the project specification, HTML pages
   map.json            the usage guide (not downloaded)
   README.md           rules for agents reading this folder
 ```

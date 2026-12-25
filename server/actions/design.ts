@@ -4,6 +4,8 @@ import { messages } from '../services/check.ts'
 import { deleteScreenComments, listComments, renameCommentScreen } from '../services/comments.ts'
 import * as map from '../services/map.ts'
 import * as screens from '../services/screens.ts'
+import { screenPath } from '../services/screens.ts'
+import { pagesLinking } from '../services/spec.ts'
 import { current } from '../services/workspace.ts'
 import { define, optional, text } from './define.ts'
 
@@ -55,6 +57,8 @@ export const designActions = {
     ({ name }) => {
       screens.deleteScreen(current(), name)
       deleteScreenComments(current(), name)
+      // A link to a screen still to be made is fine, so this is the moment to tell of one left behind.
+      return { warnings: messages(pagesLinking(current(), screenPath(name))) }
     },
     agent,
   ),

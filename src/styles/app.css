@@ -57,11 +57,6 @@ main {
   display: grid;
   grid-template-columns: 248px 1fr 336px;
 }
-.split,
-.history {
-  display: grid;
-  grid-template-columns: minmax(360px, 1fr) 1fr;
-}
 /* The side panels are white, the work area between them slate. */
 nav,
 aside,
@@ -121,21 +116,6 @@ aside label {
   width: 100%;
 }
 
-.editor {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-2);
-  min-height: 0;
-  padding: var(--ui-3);
-  background: var(--ui-white);
-}
-.editor textarea {
-  flex: 1;
-  resize: none;
-  font: 13px/1.5 var(--ui-mono);
-  white-space: pre;
-  tab-size: 2;
-}
 table {
   width: 100%;
   margin-top: var(--ui-3);
@@ -271,57 +251,6 @@ button.step[aria-current] {
   user-select: all;
 }
 /* The token specimen sheet. */
-.sheet {
-  overflow: auto;
-  padding: 0 var(--ui-4) var(--ui-4);
-  background: var(--ui-white);
-}
-.sheet ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.sheet li {
-  display: flex;
-  gap: var(--ui-4);
-  align-items: center;
-  padding: var(--ui-2) 0;
-  border-bottom: 1px solid var(--ui-slate-200);
-}
-.sheet p {
-  margin: 0;
-}
-.specimen {
-  flex: none;
-  width: 160px;
-  overflow: hidden;
-}
-.specimen i {
-  display: block;
-  width: 64px;
-  height: 40px;
-}
-.specimen.color i {
-  width: 160px;
-  border: 1px solid var(--ui-slate-300);
-  border-radius: var(--ui-radius);
-}
-.specimen.space i {
-  max-width: 160px;
-  height: 16px;
-  background: var(--ui-accent-500);
-}
-.specimen.radius i {
-  height: 48px;
-  border: 2px solid var(--ui-accent-600);
-  background: var(--ui-accent-50);
-}
-.specimen.shadow {
-  padding: var(--ui-3);
-}
-.specimen.shadow i {
-  background: var(--ui-white);
-}
 
 .diff pre {
   overflow-x: auto;
@@ -540,9 +469,6 @@ nav input[type='search'] {
     opacity: 0.3;
   }
 }
-.brief textarea {
-  width: 100%;
-}
 .task-label {
   margin-bottom: var(--ui-1);
 }
@@ -609,6 +535,7 @@ nav input[type='search'] {
   overflow-wrap: anywhere;
 }
 .dock {
+  margin: 0;
   padding: var(--ui-2) var(--ui-3) 0;
   border-top: 1px solid var(--ui-slate-200);
 }
@@ -662,13 +589,15 @@ nav input[type='search'] {
   display: flex;
   margin-left: auto;
 }
-button.icon {
+button.icon,
+a.button.icon {
   width: 28px;
   height: 28px;
   padding: 0;
   justify-content: center;
 }
-button.icon svg {
+button.icon svg,
+a.button.icon svg {
   width: 16px;
   height: 16px;
   fill: none;
@@ -778,4 +707,135 @@ nav > .segmented {
   background: #fffbeb;
   color: #92400e;
   font-size: var(--ui-text-sm);
+}
+
+.spec nav button {
+  justify-content: flex-start;
+  gap: var(--ui-1);
+  width: 100%;
+  text-align: left;
+}
+.spec nav button[aria-current] {
+  background: var(--ui-accent-50);
+  color: var(--ui-accent-800);
+}
+
+.count-tree,
+.count-tree ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tree-row {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 2.5rem;
+  align-items: center;
+  gap: var(--ui-2);
+  font-size: var(--ui-text-xs);
+}
+.tree-row.faded {
+  opacity: 0.45;
+}
+.tree-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.tree-name button {
+  min-height: 0;
+  padding: 2px 4px;
+  font-size: var(--ui-text-xs);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.tree-name .twist {
+  flex: none;
+  width: 1.25rem;
+  padding-inline: 0;
+  justify-content: center;
+}
+.tree-bar span {
+  display: block;
+  height: 10px;
+  border-radius: 0 4px 4px 0;
+  background: var(--ui-accent-600);
+}
+.tree-count {
+  text-align: right;
+}
+
+.folder > summary {
+  padding: var(--ui-1) var(--ui-2);
+  color: var(--ui-slate-500);
+  font-size: var(--ui-text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+.folder > :not(summary) {
+  margin-left: var(--ui-3);
+}
+.spec nav {
+  padding-top: var(--ui-3);
+}
+
+/* The list of what a design consists of: headings, then rows of one height. */
+.library h3 {
+  margin: var(--ui-4) 0 var(--ui-1);
+  padding: 0 var(--ui-2);
+  color: var(--ui-slate-500);
+  font-size: var(--ui-text-xs);
+  font-weight: 600;
+}
+.library ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.library p {
+  margin: 0;
+  padding: 0 var(--ui-2);
+}
+.library li a,
+.library .group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-2);
+  min-height: 32px;
+  padding: 0 var(--ui-2);
+  border-radius: var(--ui-radius);
+  color: var(--ui-slate-900);
+  text-decoration: none;
+}
+.library li a:hover {
+  background: var(--ui-slate-100);
+}
+.library li a[aria-current] {
+  background: var(--ui-accent-50);
+  color: var(--ui-accent-800);
+  font-weight: 600;
+}
+.library ul.variants {
+  margin-left: var(--ui-3);
+  padding-left: var(--ui-1);
+  border-left: 1px solid var(--ui-slate-200);
+}
+.stage > p.muted {
+  padding: var(--ui-4);
+}
+
+/* A link that looks like the icon buttons beside it. */
+a.button.icon {
+  display: inline-flex;
+  align-items: center;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+a.button.icon:hover {
+  background: var(--ui-slate-100);
+}
+
+p.dock {
+  padding-bottom: var(--ui-2);
 }

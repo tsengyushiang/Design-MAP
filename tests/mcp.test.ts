@@ -9,7 +9,7 @@ const data = fs.mkdtempSync(path.join(os.tmpdir(), 'map-mcp-'))
 process.env.DATA_DIR = data
 const { runAction } = await import('../server/actions/index.ts')
 const { handleMcp } = await import('../server/routes/mcp.ts')
-const { getState, prepareSystem } = await import('../server/services/workspace.ts')
+const { getState, prepareSystem, viewing } = await import('../server/services/workspace.ts')
 prepareSystem()
 
 after(() => fs.rmSync(data, { recursive: true, force: true }))
@@ -304,10 +304,10 @@ test('records each message with the calls made for it and the files they changed
     ['read_file', 'update_file', 'update_file'],
   )
   assert.ok(last().files.includes('features/about/about.css'), last().files.join())
-  say('再改一次', 'update_brief', { brief: 'A shop back office.' })
+  say('再改一次', 'update_file', { file: 'spec/about.html', content: '<title>About</title><p>A shop back office.</p>' })
   assert.equal(getState().prompts.length, count + 2)
-  const context = say<{ brief: string; prompts: { prompt: string }[] }>('接手', 'get_context')
-  assert.equal(context.brief, 'A shop back office.')
+  const context = say<{ spec: { title: string }[]; prompts: { prompt: string }[] }>('接手', 'get_context')
+  assert.ok(context.spec.some((s) => s.title === 'About'))
   assert.equal(context.prompts.at(-2)!.prompt, '改標題')
   assert.throws(() => say('看', 'read_file', { file: 'features/home/home.html' }), /no file/)
 })
@@ -403,10 +403,10 @@ test('fills the words of an inserted copy and says what it added', () => {
 test('changes the project an agent names, whatever the app shows', () => {
   runAction('create_project', { path: 'other' }, 'app')
   assert.equal(getState().name, 'other')
-  agent('update_brief', { brief: 'Only for the shop' })
-  assert.equal(getState().brief, '')
+  agent('update_file', { file: 'spec/shop.html', content: '<title>Shop</title><p>Only for the shop</p>' })
+  assert.ok(!getState().spec.some((s) => s.file === 'spec/shop.html'))
   assert.equal(getState().name, 'other')
-  assert.equal(fs.readFileSync(path.join(data, 'shop/.map/brief.md'), 'utf8'), 'Only for the shop')
+  assert.ok(fs.existsSync(path.join(data, 'shop/spec/shop.html')))
 
   // Making a project does not move the app either, and every call has to name one.
   agent('create_project', { path: 'third' })
@@ -414,4 +414,104 @@ test('changes the project an agent names, whatever the app shows', () => {
   assert.throws(() => runAction('list_files', { prompt: 'x', replyingTo: '' }, 'mcp'), /Name the project/)
   assert.throws(() => agent('list_files', { project: 'nowhere' }), /There is no project/)
   runAction('open_project', { path: 'shop' }, 'app')
+})
+
+test('asks for every screen to be in the specification, with links that lead somewhere', () => {
+  agent('create_project', { path: 'specced' })
+  const at = (action: string, args: object = {}) =>
+    agent<Record<string, { code: string }[]>>(action, { project: 'specced', ...args })
+  assert.equal(at('check_screens').spec, undefined)
+  at('create_screen', { name: 'cart' })
+  assert.deepEqual(
+    at('check_screens').spec.map((p) => p.code),
+    ['noSpec'],
+  )
+  at('update_file', {
+    file: 'spec/cart.html',
+    content: '<title>Cart</title><a href="../features/cart/cart.html">Cart</a>',
+  })
+  assert.equal(at('check_screens').spec, undefined)
+  at('rename_screen', { name: 'cart', to: 'basket' })
+  assert.match(fs.readFileSync(path.join(data, 'specced/spec/cart.html'), 'utf8'), /features\/basket\/basket\.html/)
+  const gone = agent<{ warnings: string[] }>('delete_screen', { project: 'specced', name: 'basket' })
+  assert.match(gone.warnings.join(), /spec\/cart\.html.*basket\.html does not exist/)
+})
+
+test('lists a screen under the folder its page names', () => {
+  agent('create_project', { path: 'grouped' })
+  const html = fs.readFileSync(path.join(data, 'grouped/features/home/home.html'), 'utf8')
+  const content = html.replace('<title>', '<meta name="map:group" content=" Shop / Orders ">\n  <title>')
+  agent('update_file', { project: 'grouped', file: 'features/home/home.html', content })
+  const map = agent<{ screens: { group?: string }[] }>('get_map', { project: 'grouped' })
+  assert.equal(map.screens[0].group, 'Shop/Orders')
+})
+
+test('inserts a table whose source leaves out <tbody>', () => {
+  agent('create_project', { path: 'tables' })
+  agent('insert_component', { project: 'tables', name: 'table', screen: 'home' })
+  const html = fs.readFileSync(path.join(data, 'tables/features/home/home.html'), 'utf8')
+  assert.match(html, /<table[^>]*data-map-component="table"/)
+  assert.match(html, /<tr [^>]*data-map-id=/)
+  assert.doesNotMatch(html, /<tbody/)
+})
+
+test('lets the specification run ahead of the screens and be commented on', () => {
+  agent('create_project', { path: 'ahead' })
+  const page =
+    '<!doctype html>\n<html><head><title>Cart</title></head><body><h1>Cart</h1>' +
+    '<a href="../features/cart/cart.html">screen</a></body></html>'
+  const written = agent<{ warnings: string[] }>('update_file', {
+    project: 'ahead',
+    file: 'spec/cart.html',
+    content: page,
+  })
+  assert.deepEqual(written.warnings, [])
+  assert.match(fs.readFileSync(path.join(data, 'ahead/spec/cart.html'), 'utf8'), /<h1 data-map-id=/)
+  runAction('open_project', { path: 'ahead' }, 'app')
+  comment({ screen: 'spec/cart.html', comment: 'Say what an empty cart shows' })
+  const prompt = agent<string>('get_prompt', { project: 'ahead' })
+  assert.match(prompt, /Specification page: spec\/cart\.html/)
+})
+
+test('shows each page of the app the project its address names', () => {
+  agent('create_project', { path: 'mine' })
+  agent('create_project', { path: 'yours' })
+  const shown = (name: string) => viewing(name, () => getState().name)
+  assert.deepEqual([shown('mine'), shown('yours'), shown('gone')], ['mine', 'yours', ''])
+})
+
+test('takes over the name of a folder that holds only what a removed project left', () => {
+  fs.mkdirSync(path.join(data, 'leftover/.map'), { recursive: true })
+  fs.writeFileSync(path.join(data, 'leftover/index.html'), '<p>old</p>')
+  agent('create_project', { path: 'leftover' })
+  assert.ok(fs.existsSync(path.join(data, 'leftover/features/home/home.html')))
+})
+
+test('takes comments on the tokens of the design system and sees them carried out', () => {
+  const made = comment({
+    component: '~tokens',
+    variant: 'default',
+    key: '--color-primary',
+    comment: 'Darker',
+    scope: 'system',
+  })
+  const prompt = agent<string>('get_prompt', { ids: [made.id] })
+  assert.match(prompt, /Design tokens of the design system/)
+  assert.match(prompt, /data-map-key="--color-primary"/)
+  const state = () => getState().componentComments.find((c) => c.id === made.id)!
+  assert.equal(state().implemented, undefined)
+  agent('update_token', { name: '--color-primary', value: '#123456' })
+  assert.equal(state().implemented, true)
+})
+
+test('takes a request for a first component of a project', () => {
+  agent('create_project', { path: 'no-parts' })
+  runAction('open_project', { path: 'no-parts' }, 'app')
+  const made = comment({ component: '~own', comment: 'A navigation bar' })
+  assert.match(made.id, /^p/)
+  assert.match(agent<string>('get_prompt', { project: 'no-parts', ids: [made.id] }), /create_component/)
+  const state = () => viewing('no-parts', () => getState().projectComponentComments.find((c) => c.id === made.id)!)
+  assert.equal(state().implemented, undefined)
+  agent('create_component', { project: 'no-parts', name: 'site-nav', html: '<nav class="site-nav">Home</nav>' })
+  assert.equal(state().implemented, true)
 })

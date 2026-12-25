@@ -1,10 +1,11 @@
 import { useTranslation } from 'react-i18next'
 import type { State } from '../../../shared/types.ts'
 import type { Act } from '../../api/types.ts'
+import { projectHref } from '../shell/address.ts'
 import { ProjectForm } from './ProjectForm.tsx'
 import { Steps } from './Steps.tsx'
 
-/** Shown while no project is open. */
+/** Shown while no project is open, and to make another one. */
 export function StartPage({ state, act }: { state: State; act: Act }) {
   const { t } = useTranslation()
   return (
@@ -16,7 +17,7 @@ export function StartPage({ state, act }: { state: State; act: Act }) {
             <h2>{t('start.existing')}</h2>
             <div className="chips">
               {state.projects.map((name) => (
-                <button key={name} onClick={() => act('open_project', { path: name })}>
+                <button key={name} onClick={() => (location.hash = projectHref(name))}>
                   {name}
                 </button>
               ))}
