@@ -168,7 +168,7 @@ export function StatsPage({ state, act }: PageProps) {
         <Messages
           messages={messages}
           calls={calls}
-          steps={state.map.interactions}
+          state={state}
           title={picked?.label ?? label(at!)}
           onClear={picked ? () => setPicked(null) : undefined}
         />

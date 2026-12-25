@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import type { ActivityCall, Interaction, PromptRecord } from '../../../shared/types.ts'
+import type { ActivityCall, PromptRecord, State } from '../../../shared/types.ts'
 import { PromptEntry } from '../screens/PromptEntry.tsx'
 import type { Message } from './buckets.ts'
 
@@ -7,7 +7,7 @@ interface Props {
   messages: Message[]
   /** Every call of the project: a message is shown with all it led to, not only what was picked. */
   calls: ActivityCall[]
-  steps: Interaction[]
+  state: State
   /** What they are listed for: a bar picked in a chart, or the chosen time. */
   title: string
   /** Lets a picked bar go. */
@@ -15,7 +15,7 @@ interface Props {
 }
 
 /** Which messages led to what a chart shows, the newest first. */
-export function Messages({ messages, calls, steps, title, onClear }: Props) {
+export function Messages({ messages, calls, state, title, onClear }: Props) {
   const { t } = useTranslation()
   const record = (m: Message): PromptRecord => {
     const made = calls.filter((c) => c.message === m.id)
@@ -39,7 +39,7 @@ export function Messages({ messages, calls, steps, title, onClear }: Props) {
         )}
       </div>
       {messages.map((m) => (
-        <PromptEntry key={m.id} record={record(m)} steps={steps} />
+        <PromptEntry key={m.id} record={record(m)} state={state} />
       ))}
     </aside>
   )

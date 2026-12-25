@@ -32,21 +32,32 @@ what a click does, to place components or to edit an element: those are asked fo
 
 ## Screens page
 
-Three columns: where to look, the screen, and what happened. Narrower windows narrow the side
+Three columns: where to look, the screen, and what happened. On the design system the right
+column tells only what was done to the system, from every project: the calls that changed it or
+took its comments, and the messages they came from. A message names what changed of it
+(components by name, tokens, terminology). Narrower windows narrow the side
 columns, and under 900px the right one goes below the screen, with the comment box beside the history. The lists on the left of screens,
 design and specification look alike.
 
 - **Left:** the screens, in folders that fold when a screen names one (`<meta name="map:group"
   content="會員/訂單">`, written by agents). The map only records: it drives
   nothing.
-- **Middle:** the screen, as tall as the window, running its own JavaScript.
+- **Middle:** the screen, as tall as the window, running its own JavaScript. What it stores
+  (`localStorage`) carries over to the other screens, so that states made of data, such as a filled
+  cart, are reached by using the screens. Reload starts over with nothing stored.
 - **Right:** what matters now. At the top the last thing an agent did and how long ago (green for a
   minute; the server sees only tool calls, so not when an agent is thinking or done), with a
   button that opens a window: the history (every message typed to agents with the files
   it changed, and implemented comments, in one line of time, newest first: a comment stands where it was
   taken). The same minute puts ● before the browser tab's
   title and a green dot on its icon, for the open project. Below, the message being worked on (執行中), which
-  stays as the last one. The server cannot tell when an agent is done, so after a
+  stays as the last one. The server cannot tell when an agent is done, so the agent says
+  it (`report_done`, with one line of what was done in the user's language): the line and the message
+  then show 完成 and that line, also in the history. A later call for the message, as to fix a
+  warning, keeps the line on the message and shows as work only while it is fresh. The message shows
+  the comments it carried out, marked 已實作. A message
+  names what it changed by the titles of screens and specification pages; file names are folded
+  away. Without that report, after a
   minute without a call it says it waits for the next step, and after three how long there has been
   no activity; then and the comments not yet implemented; then the comment box.
 - **Mark interactions** (標示互動), in the screen's toolbar, frames every element of the screen that
@@ -65,7 +76,9 @@ So that a project can be picked up again, by the same person or someone else.
   call carries the message: `prompt`, word for word, or the short `turn` id that the result of a
   call with `prompt` gave, so that the message is written only once. A call with neither, or with a
   turn the server does not know (it forgets them on a restart), is refused. Calls in a row with the
-  same message are one record, unless two hours lie between them.
+  same turn are one record. A message sent again with its words, not its turn, joins the record only
+  while it is unfinished: within ten minutes, or two hours when nothing else was done since. After
+  `report_done`, or later than that, the same words are a new record.
 - A short answer ("好") says nothing alone, so `prompt` also goes with `replyingTo`: what the agent
   had said that the message answers, or an empty string. It is shown above the message, in the
   history window and in `get_context`. The same words answering something else are a new record.
@@ -137,7 +150,20 @@ checked and downloaded with that copy, so a change to the system touches no proj
   again, when the user asks an agent for it: tokens, terminology, base styles, fonts and the
   system's components are overwritten, the copies on pages follow, and it answers with what changed
   and what is now wrong. It cannot be undone.
+- A project's Design tab names what the system has that the project has not synced yet: new,
+  changed and removed components, tokens, terms, fonts and base styles. It never syncs by itself.
+  The message that synced names what it brought in the same words. The same tab names the screens
+  and specification pages that still show a word to avoid, until they are changed.
 - A change to the system takes effect at once: there is no step where a person saves or approves it.
+- Agents change a component by exact parts of its HTML, CSS or JS (`update_component` with
+  `edits`) and read only the parts they ask for.
+- A project's `index.html` lists the screens by title in the order the app does, in the language
+  of the screens.
+- `create_screen` takes the HTML, CSS and JS of the new screen, or makes it from a template.
+- To save round trips, `create_project` (and `get_context` with `kit`) returns token values,
+  components, terminology and files; `add_interaction` takes several steps and repeated items at
+  once and `update_token` several tokens; reads with scope `system`, and changes of the system, need no project: those are recorded with
+  the system and shown on its pages.
 - A project also has **components of its own**, for UI it uses often, on its own Design tab.
   They are kept in `project-components/`, apart from the system's copies in `components/`. Agents
   make them (`create_component`, or `import_project`), they change with their pages, and a sync
@@ -154,8 +180,11 @@ checked and downloaded with that copy, so a change to the system touches no proj
 - Agents cannot write the system's files in a project; `styles/base.css` written with
   `update_file` changes the system.
 - Agents cannot write a page that breaks the project's copy: `<style>`, style attributes, words
-  listed under `avoid`, or component copies whose structure or words differ. Screens edited outside
-  the app are reported on the Screens page and by `check_screens`.
+  listed under `avoid` (not where it is only part of an approved word), or component copies whose structure or words differ. Screens edited outside
+  the app are reported on the Screens page and by `check_screens`. That and a sync also report words
+  to avoid on specification pages, with the file.
+- Links take `--color-primary` in the base styles. A system whose base styles do not style links is
+  given that rule when the server starts; projects get it with their next sync.
 - There is no login, so anyone who can open the app can change the system.
 - When it is first created, the system takes the design of the existing projects; the optional
   setting `SEED_PROJECT` names the one that wins when they differ. Projects of earlier releases,

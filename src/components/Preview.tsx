@@ -41,12 +41,24 @@ interface Props {
   onMessage?: (message: PreviewMessage) => void
 }
 
+/** What the pages of each project stored: theirs from one page, tab and reload to the next. */
+const stored = new Map<string, string>()
+
+/** Starts the previews over with nothing stored, as a person asks for with reload. */
+export const forgetStored = () => stored.clear()
+
 const encode = (path: string) => path.split('/').map(encodeURIComponent).join('/')
 
 /** A frame that keeps the address it was made with. */
-function Frame({ start, ...props }: ComponentPropsWithRef<'iframe'> & { start: () => string }) {
+function Frame({
+  start,
+  holds,
+  ...props
+}: ComponentPropsWithRef<'iframe'> & { start: () => string; holds: () => string }) {
   const [src] = useState(start)
-  return <iframe {...props} src={src} />
+  // The page reads it from the name before any of its scripts run.
+  const [name] = useState(holds)
+  return <iframe {...props} name={name} src={src} />
 }
 
 /** A sandboxed page running the project's own scripts. `config` tells it what to mark. */
@@ -87,11 +99,17 @@ export function Preview({
 
   const project = viewed()
   const prefix = version ? `~${version}/` : project ? `~p/${encodeURIComponent(project)}/` : ''
+  const owner = useRef(prefix)
+  owner.current = prefix
   const apply = () => frame.current?.contentWindow?.postMessage({ map: true, ...latest.current.config }, '*')
 
   useEffect(() => {
     const listen = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow || !event.data?.map) return
+      if (event.data.type === 'storage') {
+        stored.set(owner.current, String(event.data.storage))
+        return
+      }
       if (event.data.type === 'scrolled') {
         scroll.current = { page: showing.current, places: event.data.places }
         return
@@ -126,6 +144,7 @@ export function Preview({
       title={title}
       sandbox="allow-scripts allow-forms allow-modals"
       style={{ width }}
+      holds={() => stored.get(prefix) ?? ''}
       start={() => `/preview/${prefix}${encode(showing.current)}${query}`}
     />
   )

@@ -172,5 +172,23 @@ export function contents(dir: string): Contents {
 
 /** What differs between two states of the system, each as `contents` read it. */
 export function systemItems(old: Contents, now: Contents): SystemItem[] {
-  return (Object.keys(now) as SystemItem['kind'][]).flatMap((kind) => differences(kind, old[kind], now[kind]))
+  return (Object.keys(now) as SystemItem['kind'][]).flatMap((kind) => {
+    const items = differences(kind, old[kind], now[kind])
+    if (kind !== 'term') return items
+    // People know a term by its word, not by its key.
+    return items.map((item) => ({
+      ...item,
+      words: (JSON.parse((now.term.get(item.name) ?? old.term.get(item.name))!) as { words: Record<string, string> })
+        .words,
+    }))
+  })
+}
+
+/** What a sync would bring to a project. */
+export function unsynced(system: string, project: string): SystemItem[] {
+  // A sync leaves what the project made under the same name, and the fonts the system dropped.
+  const own = new Set(ownComponents(project))
+  return systemItems(contents(project), contents(system)).filter(
+    ({ kind, name, change }) => !(kind === 'component' && own.has(name)) && !(kind === 'font' && change === 'removed'),
+  )
 }

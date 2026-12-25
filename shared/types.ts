@@ -157,6 +157,8 @@ export interface SystemItem {
   kind: 'token' | 'term' | 'component' | 'font' | 'styles'
   name: string
   change: 'added' | 'changed' | 'removed'
+  /** A term: language to word, as it is now or, when removed, as it was. */
+  words?: Record<string, string>
 }
 
 export interface State {
@@ -195,6 +197,13 @@ export interface State {
   /** The pages of the specification, and what was typed to agents about the project. */
   spec: SpecFile[]
   prompts: PromptRecord[]
+  /** The same for the design system: what was done to it, whichever project the agent named. */
+  systemPrompts: PromptRecord[]
+  systemFailure: Failure | null
+  /** What the design system has that the project's copy does not: it takes it over when synced. */
+  behind: SystemItem[]
+  /** Words to avoid that screens and pages of the specification still show. */
+  avoided: { file: string; word: string; use: string }[]
 }
 
 export interface SpecFile {
@@ -213,6 +222,8 @@ export interface PromptRecord {
   prompt: string
   /** What the agent had said that the message answers: a "yes" means nothing without it. */
   replyingTo?: string
+  /** The turn it was sent under, which its later calls pass. */
+  turn?: string
   /** Every tool call made for it. */
   calls: ToolCall[]
   /** The files that changed. */
@@ -229,6 +240,12 @@ export interface ToolCall {
   /** The new name, when the call renamed the target. */
   to?: string
   files?: string[]
+  /** The comments that showed as implemented with this call. */
+  comments?: string[]
+  /** Set when the call was about the design system, with the files of it that changed. */
+  system?: string[]
+  /** What a sync brought from the design system to the project. */
+  synced?: SystemItem[]
 }
 
 /** A screen an agent gave another name. */

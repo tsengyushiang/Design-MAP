@@ -6,7 +6,7 @@ import { ConfirmDialog, type Question } from './components/ConfirmDialog.tsx'
 import { ErrorBanner } from './components/ErrorBanner.tsx'
 import { FeedbackContext } from './components/feedback.ts'
 import { useNotice } from './components/useNotice.ts'
-import { fillAddress } from './features/shell/address.ts'
+import { fillAddress, projectHref, shareHref } from './features/shell/address.ts'
 import { Header } from './features/shell/Header.tsx'
 import { Tabs } from './features/shell/Tabs.tsx'
 import { usePage } from './features/shell/usePage.ts'
@@ -35,7 +35,7 @@ export function App() {
 
   // The project comes first: a narrow browser tab shows only the start of its title.
   const focus = route.area === 'system' ? t('areas.system') : state?.name
-  const { busy, waiting } = useActivity(state?.prompts ?? [])
+  const { busy, waiting } = useActivity((route.area === 'system' ? state?.systemPrompts : state?.prompts) ?? [])
   useTabStatus(focus, busy || waiting)
 
   // Once it is known which project is shown, the address says so.
@@ -46,11 +46,13 @@ export function App() {
   if (!state) return error ? <ErrorBanner error={error} onClose={clearError} /> : <p>{t('app.loading')}</p>
   const Current = page.Component
   // The design system needs no project.
+  // The project the shared address names, if it is one there is.
+  const linked = shared ? state.projects.find((name) => shareHref(name) === location.hash) : undefined
   const ready = !shared && (area === 'system' || (state.path && !creating))
 
   return (
     <FeedbackContext value={feedback}>
-      <Header state={state} area={area} creating={creating} />
+      <Header state={linked ? { ...state, name: linked } : state} area={area} creating={creating} />
       {/* The design system is one page: there is nothing to move between. */}
       {ready && area === 'project' && <Tabs {...route} state={state} act={act} />}
       {error && <ErrorBanner error={error} onClose={clearError} />}
@@ -60,6 +62,11 @@ export function App() {
         </>
       ) : shared ? (
         <main className="page">
+          {linked && (
+            <p>
+              <a href={projectHref(linked)}>{linked}</a>
+            </p>
+          )}
           <p className="muted">{t('app.shareSoon')}</p>
         </main>
       ) : (

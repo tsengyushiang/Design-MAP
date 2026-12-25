@@ -7,6 +7,7 @@ import { deleteFile, importProject, editFile, updateFile, uploadAsset } from '..
 import { createProject, projectRoot } from '../services/project.ts'
 import { applySystem } from '../services/system.ts'
 import { current, deleteProject, listProjects, openProject } from '../services/workspace.ts'
+import { startingKit } from '../services/kit.ts'
 import { define, optional, text } from './define.ts'
 
 const agent = { mcp: true }
@@ -14,13 +15,14 @@ const agent = { mcp: true }
 export const projectActions = {
   list_projects: define('List projects', {}, () => listProjects(), agent),
   create_project: define(
-    'Create a project and open it',
+    'Create a project and open it. Returns what is needed to start writing: tokens, components, terminology and files',
     { path: text },
     ({ path }) => {
       const root = projectRoot(config.dataDir, path)
       createProject(root)
       applySystem(config.systemDir, root)
       openProject(root)
+      return startingKit(root)
     },
     agent,
   ),

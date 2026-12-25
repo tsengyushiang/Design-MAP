@@ -262,6 +262,7 @@ const REMINDER = `Rules:
 - Update the pages of spec/ that describe what changed, in the same go.
 - Use the words in terminology.yaml and the existing tokens and components. Ask before creating new ones.
 - Fix the warnings that writing returns.
+- When all of it is done, call report_done with one line of what was done, in the user's language.
 - Do not try the result out yourself, in a browser or by running it: the user checks it in the app.`
 
 /** A place in a request about a component. */

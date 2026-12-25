@@ -5,7 +5,7 @@ import { errorMessage } from '../../shared/errors.ts'
 import { listFiles, readJson } from '../lib/files.ts'
 import { allElements, attr, bodyElements, isInteractive, itemOf, textOf, type Element } from '../lib/html.ts'
 import { componentNames, parsePage, readPart, templateOf, componentDir, componentFile } from './components.ts'
-import { checkScreen, systemRules } from './compliance.ts'
+import { avoidedOn, checkScreen, systemRules } from './compliance.ts'
 import { readMap, stepProblems } from './map.ts'
 import { screenNames, screenPath } from './screens.ts'
 import { isScreenPath, isSpecFile, pageOf, SPEC_DIR, specFiles, undescribed } from './spec.ts'
@@ -179,7 +179,12 @@ export function checkProject(system: string, root: string): Record<string, Probl
     return [
       name,
       [
-        ...checkScreen(read(root, screenPath(name)), rules),
+        // Named with its file here: these are read for the whole project at once.
+        ...checkScreen(read(root, screenPath(name)), rules).map((p) =>
+          p.code === 'screenAvoidedWord'
+            ? { code: 'avoidedWord' as const, params: { file: screenPath(name), ...p.params } }
+            : p,
+        ),
         ...own.flatMap((f) => fileProblems(root, f)),
         ...map.interactions.filter((i) => i.from === name).flatMap((i) => steps.get(i.id) ?? []),
         ...missingSteps(root, name, map.interactions),
@@ -209,7 +214,13 @@ export function checkProject(system: string, root: string): Record<string, Probl
   found.push([
     SPEC_DIR,
     [
-      ...specFiles(root).flatMap((s) => fileProblems(root, s.file)),
+      ...specFiles(root).flatMap((s) => [
+        ...fileProblems(root, s.file),
+        ...avoidedOn(read(root, s.file), rules).map((found) => ({
+          code: 'avoidedWord' as const,
+          params: { file: s.file, ...found },
+        })),
+      ]),
       ...undescribed(root),
       ...broken(
         root,
@@ -230,4 +241,11 @@ export const templateKeys = (system: string, name: string) => {
   if (!page) return new Set<string>()
   const parsed = parsePage(page, name)
   return keysIn(parsed.variants.map((v) => templateOf(parsed, v.id)).join('') + readPart(system, name, 'js'))
+}
+
+/** The words to avoid that the pages of a project show, by its copy of the terminology. */
+export function avoidedWords(root: string) {
+  const rules = systemRules(root)
+  const files = [...screenNames(root).map(screenPath), ...specFiles(root).map((s) => s.file)]
+  return files.flatMap((file) => avoidedOn(read(root, file), rules).map((found) => ({ file, ...found })))
 }

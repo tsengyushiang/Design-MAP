@@ -68,6 +68,7 @@ const messages = {
   screenStyleTag: 'A screen cannot have its own <style>. Put the rules in the CSS file of the feature',
   screenStyleAttribute: 'A screen cannot style an element itself (a style attribute on <{{tag}}>). Use a class',
   screenAvoidedWord: 'The terminology says to avoid "{{word}}". Use "{{use}}"',
+  avoidedWord: '{{file}}: the terminology says to avoid "{{word}}". Use "{{use}}"',
   screenComponent:
     'A copy of the component "{{name}}" differs from the design system. Use insert_component or update_component',
   missingKey: '{{file}}: <{{tag}}> "{{text}}" has no data-map-key',

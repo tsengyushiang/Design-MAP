@@ -8,16 +8,17 @@ import { componentComments, listComments, withImplemented } from './comments.ts'
 import { listComponents } from './components.ts'
 import { dropHistory, pageRevisions, revisionOf, snapshot } from './snapshot.ts'
 import { screensInSpec, specFiles } from './spec.ts'
+import { avoidedWords } from './check.ts'
 import { checkScreen, systemRules } from './compliance.ts'
 import { isSeeded, seedSystem } from './seed.ts'
 import { migrateProject, migrateSystem } from './migrate.ts'
-import { adoptProject, normalizeSystem, ownComponents, updateProject } from './system.ts'
+import { adoptProject, normalizeSystem, ownComponents, unsynced, updateProject } from './system.ts'
 import { describeElements, readMap } from './map.ts'
 import { assertProject, isProject, projectRoot } from './project.ts'
 import { hiddenElements, screenNames, screenPath, syncScreens, writeIndex } from './screens.ts'
 import { parseTerms, readTerminology } from './terminology.ts'
 import { readTokens } from './tokens.ts'
-import { lastChanged, lastFailure, listPrompts, renamesIn } from './prompts.ts'
+import { lastChanged, lastFailure, lastSystemFailure, listPrompts, renamesIn, systemRecords } from './prompts.ts'
 
 /** The project that is open. One at a time, shared by the app and agents. */
 let root: string | null = null
@@ -202,6 +203,8 @@ function systemState() {
     systemRevision: revisionOf(system),
     components: orEmpty(() => listComponents(system, root)),
     componentComments: componentComments(system),
+    systemPrompts: orEmpty(() => systemRecords([config.systemDir, ...projectDirs()]).slice(-30)),
+    systemFailure: lastSystemFailure([config.systemDir, ...projectDirs()]) ?? null,
   }
 }
 
@@ -234,6 +237,8 @@ export function getState(): State {
       specOf: {},
       planned: [],
       renames: [],
+      behind: [],
+      avoided: [],
       failedAt: '',
       failure: null,
       ...none,
@@ -261,6 +266,8 @@ export function getState(): State {
     }),
     projectComponentComments: componentComments(root),
     revision: revisionOf(root, files),
+    behind: orEmpty(() => unsynced(config.systemDir, root!)),
+    avoided: orEmpty(() => avoidedWords(root!)),
     pageRevisions: pageRevisions(files, pages),
     spec,
     // The calls are most of it, and only those of the latest are looked at: the history asks for all.

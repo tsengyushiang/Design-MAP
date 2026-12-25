@@ -2,6 +2,8 @@ import { fileTree, kindOf, toolTree } from '../src/features/stats/tree.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buckets, byMessage, ranked, uncalled, failed } from '../src/features/stats/buckets.ts'
+import { pageNames } from '../src/features/screens/pageNames.ts'
+import { unprefixed } from '../src/features/shell/address.ts'
 
 const call = (day: number, hour: number, files: string[] = []) => ({
   time: new Date(2026, 11, day, hour).toISOString(),
@@ -9,6 +11,27 @@ const call = (day: number, hour: number, files: string[] = []) => ({
   prompt: '做首頁',
   tool: 'update_file',
   files,
+})
+
+test('reads the page of an address with or without its project', () => {
+  assert.equal(unprefixed('#p/team-shop/screens/cart'), '#screens/cart')
+  assert.equal(unprefixed('#screens'), '#screens')
+})
+
+test('names changed files by the pages they belong to', () => {
+  const screens = [{ id: 'cart', file: 'features/cart/cart.html', title: '購物車' }]
+  const spec = [{ file: 'spec/index.html', title: '總覽' }]
+  const files = [
+    'README.md',
+    'features/basket/basket.js',
+    'features/cart/cart.css',
+    'features/gone/gone.html',
+    'spec/index.html',
+  ]
+  assert.deepEqual(pageNames(files, screens, spec, [{ from: 'basket', to: 'cart', time: '1' }]), {
+    screens: [{ name: '購物車' }, { name: 'gone', removed: true }],
+    spec: [{ name: '總覽' }],
+  })
 })
 
 test('calls are counted by day and by hour, a file once in each', () => {

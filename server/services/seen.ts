@@ -36,7 +36,12 @@ const both = (project: string, file: string) => [path.join(project, file), path.
 /** What a call shows its agent. */
 const READ: Record<string, (project: string, said: Said) => string[]> = {
   read_file: (project, said) => [path.resolve(project, said.file as string)],
-  get_component: (project, said) => parts(project, said.name as string),
+  get_component: (project, said) => {
+    const asked = said.parts as string[] | undefined
+    return parts(project, said.name as string).filter(
+      (file) => !asked?.length || asked.includes(path.extname(file).slice(1)),
+    )
+  },
   list_tokens: (project) => both(project, YAML_FILE),
   get_terminology: (project) => both(project, TERMINOLOGY_FILE),
 }

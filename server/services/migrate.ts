@@ -14,7 +14,15 @@ import {
 } from '../lib/html.ts'
 import { addKeys, componentFile, componentNames, render, type Parts } from './components.ts'
 import { writeMap } from './map.ts'
-import { demoPage, modalScript, modalStyles, modalVariants, projectFiles, type DemoVariant } from './templates.ts'
+import {
+  demoPage,
+  linkStyles,
+  modalScript,
+  modalStyles,
+  modalVariants,
+  projectFiles,
+  type DemoVariant,
+} from './templates.ts'
 import type { Comment, Interaction } from '../../shared/types.ts'
 
 /**
@@ -111,6 +119,23 @@ export function splitStyles(system: string, css: string) {
   }
 }
 
+/** Base styles of earlier releases leave links in the browser's colours. */
+function colourLinks(system: string): boolean {
+  const file = path.join(system, BASE)
+  if (!fs.existsSync(file)) return false
+  const css = fs.readFileSync(file, 'utf8')
+  // Whoever styles links already keeps what they wrote.
+  const styled = rules(css).some((r) =>
+    r
+      .slice(0, r.indexOf('{'))
+      .split(',')
+      .some((selector) => /^\s*a(:[\w-]+)*\s*$/.test(selector)),
+  )
+  if (styled) return false
+  writeAtomic(file, `${css.trimEnd()}\n\n${linkStyles}`)
+  return true
+}
+
 /** Returns whether the system had to be changed. */
 export function migrateSystem(system: string): boolean {
   let changed = false
@@ -144,7 +169,7 @@ export function migrateSystem(system: string): boolean {
     })
     changed = true
   }
-  return changed
+  return colourLinks(system) || changed
 }
 
 /* ---- Projects ---- */

@@ -453,7 +453,8 @@ nav input[type='search'] {
   background: #16a34a;
   animation: pulse 1.2s ease-in-out infinite alternate;
 }
-.waiting .pulse {
+.waiting .pulse,
+.done .pulse {
   background: #16a34a;
 }
 .failed .pulse {
@@ -514,6 +515,15 @@ nav input[type='search'] {
 }
 .entry p {
   margin: 0 0 var(--ui-1);
+}
+.behind {
+  margin: 0 0 var(--ui-2);
+  color: #b45309;
+}
+.said .handled {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .said .request {
   padding: var(--ui-2) var(--ui-3);

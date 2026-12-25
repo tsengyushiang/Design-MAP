@@ -35,6 +35,28 @@ function uses(text: string, word: string): boolean {
 }
 const patterns = new Map<string, RegExp>()
 
+/** The words to avoid that the texts use, each with what to say instead. */
+function avoided(texts: string[], terms: Term[]) {
+  const approved = terms.flatMap((t) => Object.values(t.words))
+  return terms.flatMap((term) =>
+    term.avoid.flatMap((word) => {
+      if (!word) return []
+      // A longer word, approved or avoided itself, can contain it (烘焙度 and 焙度): that is no use of it.
+      const longer = [...approved, ...terms.flatMap((t) => t.avoid)].filter((a) => a !== word && a.includes(word))
+      const found = texts.some((text) =>
+        uses(
+          longer.reduce((left, a) => left.replaceAll(a, ' '), text),
+          word,
+        ),
+      )
+      return found ? [{ word, use: Object.values(term.words).join(' / ') }] : []
+    }),
+  )
+}
+
+/** The words to avoid that a page shows. */
+export const avoidedOn = (source: string, { terms }: Rules) => avoided(visibleTexts(source), terms)
+
 /** Everything about one screen that goes against the design system. */
 export function checkScreen(source: string, { terms, components }: Rules): Problem[] {
   const problems: Problem[] = []
@@ -44,15 +66,7 @@ export function checkScreen(source: string, { terms, components }: Rules): Probl
   const styled = elements.find((el) => attr(el, 'style') !== undefined)
   if (styled) problems.push({ code: 'screenStyleAttribute', params: { tag: styled.tagName } })
 
-  const texts = visibleTexts(source)
-  for (const term of terms) {
-    for (const word of term.avoid) {
-      if (word && texts.some((text) => uses(text, word))) {
-        const use = Object.values(term.words).join(' / ')
-        problems.push({ code: 'screenAvoidedWord', params: { word, use } })
-      }
-    }
-  }
+  for (const params of avoided(visibleTexts(source), terms)) problems.push({ code: 'screenAvoidedWord', params })
 
   const wrong = new Set<string>()
   for (const el of copiesIn(source)) {

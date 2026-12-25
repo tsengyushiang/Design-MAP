@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { config } from '../config.ts'
+import { AppError } from '../lib/errors.ts'
 import { checkProject, messages } from '../services/check.ts'
 import * as library from '../services/library.ts'
 import { applySystem, contents, systemItems } from '../services/system.ts'
@@ -16,6 +17,7 @@ const agent = { mcp: true }
 const system = () => config.systemDir
 const ALL = 'Changes the design system, not the copy a project has: that changes with sync_design_system.'
 const scope = optional.describe('"system" for the design system itself rather than the copy of the project')
+const part = z.enum(['html', 'css', 'js'])
 /** Where reading looks: the project's copy, unless there is none or the system is asked for. */
 const from = (asked?: string) => (asked === 'system' || !isOpen() ? system() : current())
 
@@ -33,9 +35,22 @@ export const systemActions = {
     agent,
   ),
   update_token: define(
-    `Change a token value, and its description if given. ${ALL}`,
-    { name: text, value: text, description: optional },
-    (a) => changeSystem((dir) => tokens.writeToken(dir, a.name, a.value, a.description)),
+    `Change the value of a token, and its description if given; several at once as tokens, all or none. ${ALL}`,
+    {
+      name: optional,
+      value: optional,
+      description: optional,
+      tokens: z
+        .array(z.object({ name: text, value: text, description: optional }))
+        .min(1)
+        .optional(),
+    },
+    ({ tokens: several, name, value, description }) => {
+      if (!several && (name === undefined || value === undefined)) {
+        throw new AppError('invalidInput', { detail: 'name and value, or tokens' })
+      }
+      changeSystem((dir) => tokens.writeTokens(dir, several ?? [{ name: name!, value: value!, description }]))
+    },
     agent,
   ),
   save_tokens: define(
@@ -64,9 +79,9 @@ export const systemActions = {
     agent,
   ),
   get_component: define(
-    "A component's demo page, CSS and JS",
-    { name: text, scope },
-    (a) => library.getComponent(a.name, a.scope),
+    "A component's demo page, CSS and JS; parts returns only those",
+    { name: text, scope, parts: z.array(part).optional() },
+    (a) => library.getComponent(a.name, a.scope, a.parts),
     agent,
   ),
   create_component: define(
@@ -91,8 +106,18 @@ export const systemActions = {
     agent,
   ),
   update_component: define(
-    'Change a component, IDs carried over by data-map-key. Parts left out stay. One the project made changes with its pages. One from the design system is changed there and reaches the project with sync_design_system. Returns warnings',
-    { name: text, html: optional, css: optional, js: optional, description: optional },
+    'Change a component, IDs carried over by data-map-key. Parts left out stay. For a small change give edits instead of a whole part: each old must occur exactly once in that part, after the edits before it, or nothing changes. One the project made changes with its pages. One from the design system is changed there and reaches the project with sync_design_system. Returns warnings',
+    {
+      name: text,
+      html: optional,
+      css: optional,
+      js: optional,
+      description: optional,
+      edits: z
+        .array(z.object({ part, old: z.string().min(1), new: z.string() }))
+        .min(1)
+        .optional(),
+    },
     ({ name, ...parts }) => library.updateComponent(name, parts),
     agent,
   ),

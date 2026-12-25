@@ -9,6 +9,9 @@ interface View {
 /** Smaller than this, titles cannot be read: what does not fit is dragged into sight. */
 const READABLE = 0.75
 
+/** Kept free above a fitted map, for the button over it and the step on top of a card. */
+const BAR = 36
+
 /** Per project, where the person left the map. */
 const left = new Map<string | null, View>()
 
@@ -22,7 +25,7 @@ export function usePanZoom(project: string | null) {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<HTMLDivElement>(null)
   const [own, setOwn] = useState<View | undefined>(() => left.get(project))
-  const [fitted, setFitted] = useState<View>({ zoom: 1, x: 0, y: 0 })
+  const [fitted, setFitted] = useState<View>({ zoom: 1, x: 0, y: BAR })
   const view = own ?? fitted
   const latest = useRef(view)
   latest.current = view
@@ -44,9 +47,9 @@ export function usePanZoom(project: string | null) {
   /** The zoom at which the map is in the box, no smaller than the least. */
   const fitting = (least: number) => {
     const [b, m] = [box.current!, map.current!]
-    return between(Math.min(b.clientWidth / m.offsetWidth, b.clientHeight / m.offsetHeight), least, 1)
+    return between(Math.min(b.clientWidth / m.offsetWidth, (b.clientHeight - BAR) / m.offsetHeight), least, 1)
   }
-  const fit = () => setFitted({ zoom: fitting(READABLE), x: 0, y: 0 })
+  const fit = () => setFitted({ zoom: fitting(READABLE), x: 0, y: BAR })
 
   useEffect(() => {
     // Added by hand: the browser's own zoom can only be held back by a listener that is not passive.
@@ -110,6 +113,6 @@ export function usePanZoom(project: string | null) {
     reveal,
     style: { transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` },
     /** The whole of it in sight, however small that is. */
-    whole: () => move({ zoom: fitting(0.25), x: 0, y: 0 }),
+    whole: () => move({ zoom: fitting(0.25), x: 0, y: BAR }),
   }
 }

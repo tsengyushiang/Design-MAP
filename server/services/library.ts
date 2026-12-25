@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { config } from '../config.ts'
 import { AppError } from '../lib/errors.ts'
+import { replaceExact, type Edit } from '../lib/edits.ts'
 import { writeAtomic } from '../lib/files.ts'
 import type { Problem } from '../../shared/types.ts'
 import { broken, componentProblems, holding, messages, references, templateKeys } from './check.ts'
@@ -44,10 +45,14 @@ export function components(scope?: string) {
   return listComponents(current(), current()).map((c) => ({ ...c, from: own.has(c.name) ? 'project' : 'system' }))
 }
 
-export function getComponent(name: string, scope?: string) {
+export type Part = 'html' | 'css' | 'js'
+
+export function getComponent(name: string, scope?: string, parts?: Part[]) {
   const dir = scope !== 'system' && isOpen() && componentNames(current()).includes(name) ? current() : system()
   const html = readPart(dir, name, 'html')
   if (!html) throw new AppError('componentNotFound', {}, 404)
+  // Asked for parts, nothing else comes along: that is the point of asking.
+  if (parts?.length) return { name, ...Object.fromEntries(parts.map((part) => [part, readPart(dir, name, part)])) }
   const [info] = listComponents(dir, isOpen() ? current() : null).filter((c) => c.name === name)
   return { ...info, html, css: readPart(dir, name, 'css'), js: readPart(dir, name, 'js') }
 }
@@ -107,7 +112,22 @@ function rewrite(dir: string, name: string, parts: Parts, write: (change: (dir: 
   return problems
 }
 
-export function updateComponent(name: string, parts: Parts) {
+/** Parts given whole, with the edits of the others applied to them as they are now. */
+function edited(name: string, { edits, ...parts }: Parts & { edits?: (Edit & { part: Part })[] }): Parts {
+  if (!edits?.length) return parts
+  const dir = isOwn(name) ? current() : system()
+  if (!componentNames(dir).includes(name)) throw new AppError('componentNotFound', {}, 404)
+  for (const part of new Set(edits.map((e) => e.part))) {
+    if (parts[part] !== undefined)
+      throw new AppError('invalidInput', { detail: `${part} whole or edits of it, not both` })
+    const own = edits.filter((e) => e.part === part)
+    parts[part] = replaceExact(readPart(dir, name, part), own, `${name}.${part}`)
+  }
+  return parts
+}
+
+export function updateComponent(name: string, input: Parts & { edits?: (Edit & { part: Part })[] }) {
+  const parts = edited(name, input)
   if (isOwn(name)) {
     const root = current()
     // What steps and comments on the screens point at now, to tell which of it the change removes.

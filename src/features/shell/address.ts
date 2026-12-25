@@ -6,12 +6,18 @@ const PREFIX = /^#p\/([^/]+)\/?(.*)$/
 
 let viewing: string | null = null
 
+/** An address without its project. */
+export const unprefixed = (hash: string) => {
+  const match = PREFIX.exec(hash)
+  return match ? `#${match[2]}` : hash
+}
+
 /** The address without its project, which is remembered. */
 export function readAddress(): string {
   const match = PREFIX.exec(location.hash)
   if (!match) return location.hash
   viewing = decodeURIComponent(match[1])
-  return `#${match[2]}`
+  return unprefixed(location.hash)
 }
 
 /** The project this page shows, if it has one yet. */

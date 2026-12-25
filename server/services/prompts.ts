@@ -1,7 +1,8 @@
 import path from 'node:path'
-import type { ActivityFailure, Failure, PromptRecord } from '../../shared/types.ts'
+import type { ActivityFailure, Failure, PromptRecord, SystemItem } from '../../shared/types.ts'
 import { readJson, writeJson } from '../lib/files.ts'
 import { isSystemFile } from './system.ts'
+import { RESENT } from './turns.ts'
 
 /**
  * What people typed to their agents, and what came of each message. The server only sees tool
@@ -35,6 +36,32 @@ export const renamesIn = (records: PromptRecord[]) =>
     )
     .toSorted((a, b) => a.time.localeCompare(b.time))
 
+/**
+ * What was done to the design system, over all projects: of each message only the calls about it,
+ * so that nothing of a project's own work comes along.
+ */
+export function systemRecords(projects: string[]): PromptRecord[] {
+  const last = (record: PromptRecord) => record.calls.at(-1)!.time
+  // One message can be in several: under a project, and with the system when it named none.
+  const messages = new Map<string, PromptRecord>()
+  for (const record of projects.flatMap(listPrompts)) {
+    const key = record.turn ?? record.id
+    const other = messages.get(key)
+    if (!other) messages.set(key, record)
+    else {
+      const calls = [...other.calls, ...record.calls].toSorted((a, b) => a.time.localeCompare(b.time))
+      messages.set(key, { ...other, time: other.time < record.time ? other.time : record.time, calls })
+    }
+  }
+  return [...messages.values()]
+    .flatMap((record) => {
+      if (!record.calls.some((c) => c.system)) return []
+      const calls = record.calls.filter((c) => c.system || c.tool === 'report_done')
+      return [{ ...record, calls, files: [] }]
+    })
+    .toSorted((a, b) => last(a).localeCompare(last(b)))
+}
+
 const failureFile = (root: string) => path.join(root, '.map', 'failures.json')
 /** Only the latest are kept. */
 const FAILURES = 200
@@ -42,6 +69,15 @@ const FAILURES = 200
 const stored = (root: string) => readJson<Failure[]>(failureFile(root), [])
 
 export const lastFailure = (root: string) => stored(root).at(-1)
+
+/** Tools that write the design system. */
+const SYSTEM_TOOLS = /^((add|update)_token|save_(tokens|terminology)|(create|update|delete)_component)$/
+
+export const lastSystemFailure = (projects: string[]) =>
+  projects
+    .flatMap((root) => stored(root).filter((f) => SYSTEM_TOOLS.test(f.tool)))
+    .toSorted((a, b) => a.time.localeCompare(b.time))
+    .at(-1)
 
 /** Kept apart from the calls, so that nothing counts a failure as work done. */
 export function recordFailure(root: string, args: unknown, tool: string, error: string) {
@@ -84,21 +120,31 @@ export function listFailures(root: string): ActivityFailure[] {
 /** Adds one call, and the files it changed, to the message it came from. */
 export function recordCall(
   root: string,
-  { prompt, replyingTo }: { prompt: string; replyingTo: string },
+  { prompt, replyingTo, turn }: { prompt: string; replyingTo: string; turn?: string },
   tool: string,
-  { target, label, to }: { target?: string; label?: string; to?: string },
+  { target, label, to, synced }: { target?: string; label?: string; to?: string; synced?: SystemItem[] },
   files: string[],
+  comments: string[] = [],
+  system?: string[],
 ) {
   const records = listPrompts(root)
   const now = new Date()
+  const last = (r: PromptRecord) => Date.parse(r.calls.at(-1)?.time ?? r.time)
+  const latest = Math.max(0, ...records.map(last))
   // Wherever it is: several agents at work take turns. The same short answer to another question
   // is another message.
-  const found = records.findLastIndex(
-    (r) =>
-      r.prompt === prompt &&
-      (r.replyingTo ?? '') === replyingTo.slice(0, 4000) &&
-      now.getTime() - Date.parse(r.calls.at(-1)?.time ?? r.time) < IDLE,
-  )
+  const same = (r: PromptRecord) => r.prompt === prompt && (r.replyingTo ?? '') === replyingTo.slice(0, 4000)
+  let found = turn ? records.findLastIndex((r) => r.turn === turn && same(r)) : -1
+  // A turn not met before: the message sent again. It joins one still being worked on; after
+  // other work only a short while later, or else the same words are a new message.
+  if (found < 0) {
+    found = records.findLastIndex(
+      (r) =>
+        same(r) &&
+        !r.calls.some((c) => c.tool === 'report_done') &&
+        now.getTime() - last(r) < (last(r) < latest ? RESENT : IDLE),
+    )
+  }
   // Put back at the end, so that the last record is always the one with the newest call.
   const record =
     found >= 0
@@ -110,6 +156,7 @@ export function recordCall(
           calls: [],
           files: [] as string[],
         }
+  if (turn) record.turn = turn
   if (replyingTo) record.replyingTo = replyingTo.slice(0, 4000)
   // A new project is given copies of the design system: nobody asked for those changes.
   const copies = /^(create_project|import_project)$/.test(tool)
@@ -122,7 +169,10 @@ export function recordCall(
       ...(target && { target }),
       ...(label && { label }),
       ...(to && { to }),
+      ...(synced?.length && { synced }),
       ...(changed.length && { files: changed }),
+      ...(comments.length && { comments }),
+      ...(system && { system }),
     },
   ].slice(-300)
   if (changed.length) {

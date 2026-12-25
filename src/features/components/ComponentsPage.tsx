@@ -4,6 +4,7 @@ import type { Comment } from '../../../shared/types.ts'
 import type { PageProps } from '../../api/types.ts'
 import { useFeedback } from '../../components/feedback.ts'
 import { Activity } from '../screens/Activity.tsx'
+import { Avoided, Behind } from './Behind.tsx'
 import { Composer } from '../screens/Composer.tsx'
 import { HandOff } from '../screens/HandOff.tsx'
 import { Stage } from '../screens/Stage.tsx'
@@ -116,20 +117,25 @@ export function ComponentsPage({ state, act, revision, own = false }: PageProps 
           config={marking.config(mine.filter((c) => c.variant === variant))}
           onMessage={marking.onMessage}
           notice={
-            component && (
-              <p className="facts">
-                <b title={component.classes.map((c) => `.${c}`).join(' ')}>{component.name}</b>
-                {component.description && <span title={component.description}>{component.description}</span>}
-                {/* The design system belongs to no project, so there is nothing to count there. */}
-                {own && <span className="muted">{t('components.used', { count: component.copies.length })}</span>}
-              </p>
-            )
+            <>
+              {own && <Behind items={state.behind} />}
+              {own && <Avoided state={state} />}
+              {component && (
+                <p className="facts">
+                  <b title={component.classes.map((c) => `.${c}`).join(' ')}>{component.name}</b>
+                  {component.description && <span title={component.description}>{component.description}</span>}
+                  {/* The design system belongs to no project, so there is nothing to count there. */}
+                  {own && <span className="muted">{t('components.used', { count: component.copies.length })}</span>}
+                </p>
+              )}
+            </>
           }
         />
       )}
       {/* The same column as beside a screen. A copy of a system component is not commented on here. */}
       <aside>
         <Activity
+          shared={!own}
           state={state}
           act={act}
           comments={comments}

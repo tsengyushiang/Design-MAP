@@ -11,6 +11,9 @@ process.env.SEED_PROJECT = 'test'
 const { runAction } = await import('../server/actions/index.ts')
 const { getState, openProject, prepareSystem } = await import('../server/services/workspace.ts')
 
+const { migrateSystem } = await import('../server/services/migrate.ts')
+const { avoidedOn } = await import('../server/services/compliance.ts')
+
 const at = (...parts: string[]) => path.join(data, ...parts)
 const read = (...parts: string[]) => fs.readFileSync(at(...parts), 'utf8')
 const write = (file: string, content: string) => {
@@ -240,4 +243,26 @@ test('counts a component request as done when a token the component uses changes
   assert.equal(done(), false)
   agent('update_token', { name: '--color-primary', value: '#111827' })
   assert.equal(done(), true)
+})
+
+test('reports words to avoid on screens and specification pages, and colours links', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'map-links-'))
+  const base = path.join(root, 'styles/base.css')
+  fs.mkdirSync(path.dirname(base))
+  fs.writeFileSync(base, '.note a { color: red; }\n')
+  migrateSystem(root)
+  assert.match(fs.readFileSync(base, 'utf8'), /^a \{\n {2}color: var\(--color-primary\);/m)
+  const coloured = fs.readFileSync(base, 'utf8')
+  migrateSystem(root)
+  assert.equal(fs.readFileSync(base, 'utf8'), coloured)
+  fs.rmSync(root, { recursive: true, force: true })
+
+  const rules = {
+    terms: [{ key: 'roast', words: { 'zh-Hant': '烘焙度' }, avoid: ['焙度'], note: '' }],
+    components: new Map(),
+  }
+  assert.equal(avoidedOn('<body><p>烘焙度</p></body>', rules).length, 0)
+  assert.deepEqual(avoidedOn('<body><p>烘焙度、焙度</p></body>', rules), [{ word: '焙度', use: '烘焙度' }])
+  const both = { ...rules, terms: [{ ...rules.terms[0], words: { 'zh-Hant': '焙煎度' }, avoid: ['焙度', '烘焙度'] }] }
+  assert.deepEqual(avoidedOn('<body><p>烘焙度</p></body>', both), [{ word: '烘焙度', use: '焙煎度' }])
 })

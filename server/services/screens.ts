@@ -58,24 +58,51 @@ export function syncScreens(root: string, system: string, previous = new Map<str
 
 const GENERATOR = '<meta name="generator" content="design-map-index">'
 
+const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
+
+/** The screens as the app lists them; by name alone when the map cannot be read. */
+function listed(root: string) {
+  try {
+    return readMap(root).screens
+  } catch {
+    return screenNames(root).map((id) => ({ id, title: id }))
+  }
+}
+
+/** The language the project is written in: that of its first screen which says one. */
+function languageOf(root: string, screens: { id: string }[]) {
+  for (const { id } of screens) {
+    const found = /<html\b[^>]*\slang="([^"]+)"/i.exec(fs.readFileSync(screenFile(root, id), 'utf8'))
+    if (found) return found[1]
+  }
+  return 'en'
+}
+
 /** The entry point lists the features. One written by hand is left alone. */
 export function writeIndex(root: string) {
   const file = path.join(root, 'index.html')
   const current = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
   if (current && !current.includes(GENERATOR)) return
-  const links = screenNames(root)
-    .map((n) => `      <li><a href="features/${encodeURIComponent(n)}/${encodeURIComponent(n)}.html">${n}</a></li>`)
+  const screens = listed(root)
+  const lang = languageOf(root, screens)
+  const links = screens
+    .map(({ id, title }) => {
+      const to = `features/${encodeURIComponent(id)}/${encodeURIComponent(id)}.html`
+      return `      <li><a href="${to}">${escape(title)}</a></li>`
+    })
     .join('\n')
   const spec = fs.existsSync(path.join(root, 'spec/index.html'))
-    ? '\n    <p><a href="spec/index.html">專案規格</a></p>'
+    ? `\n    <p><a href="spec/index.html">${/^zh/i.test(lang) ? '專案規格' : 'Specification'}</a></p>`
     : ''
   const next = page(
     path.basename(root),
     `  <main class="card">\n    <h1>${path.basename(root)}</h1>\n    <ul>\n${links}\n    </ul>${spec}\n  </main>`,
-  ).replace(
-    '  <title>',
-    `  ${GENERATOR}\n  <link rel="stylesheet" href="styles/tokens.css">\n  <link rel="stylesheet" href="styles/base.css">\n  <link rel="stylesheet" href="components/card/card.css">\n  <title>`,
   )
+    .replace('<html lang="en">', () => `<html lang="${escape(lang)}">`)
+    .replace(
+      '  <title>',
+      `  ${GENERATOR}\n  <link rel="stylesheet" href="styles/tokens.css">\n  <link rel="stylesheet" href="styles/base.css">\n  <link rel="stylesheet" href="components/card/card.css">\n  <title>`,
+    )
   if (next !== current) writeAtomic(file, next)
 }
 

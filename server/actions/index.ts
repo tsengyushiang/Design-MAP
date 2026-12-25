@@ -1,12 +1,15 @@
 import { z } from 'zod'
+import type { SystemItem } from '../../shared/types.ts'
 import { config } from '../config.ts'
+import { componentComments, listComments, withImplemented } from '../services/comments.ts'
 import { readMap } from '../services/map.ts'
 import { AppError } from '../lib/errors.ts'
 import { isProject, projectRoot } from '../services/project.ts'
-import { recordCall, recordFailure } from '../services/prompts.ts'
+import { listPrompts, recordCall, recordFailure } from '../services/prompts.ts'
 import { guarded } from '../services/seen.ts'
+import { isSystemFile } from '../services/system.ts'
 import { changedSince, snapshot } from '../services/snapshot.ts'
-import { withMessage } from '../services/turns.ts'
+import { closeTurns, withMessage } from '../services/turns.ts'
 import { current, inProject, isOpen, notify, sync } from '../services/workspace.ts'
 import { contextActions } from './context.ts'
 import { define, type Action } from './define.ts'
@@ -36,8 +39,49 @@ const NAMED: Record<string, string> = { create_project: 'path', import_project: 
 /** What can be done with a project that is not there yet. */
 const BEFORE_IT_EXISTS = /^(create_project|import_project|get_context)$/
 
+/** Reads of the design system, which need no project when they ask for it. */
+export const SYSTEM_READS = /^(list_tokens|get_terminology|list_components|get_component)$/
+
+/** Writes of the design system, which need no project either; they are recorded with the system. */
+const SYSTEM_WRITES = /^(add_token|update_token|save_tokens|save_terminology|update_component|delete_component)$/
+const writesSystem = (name: string, said: unknown) =>
+  SYSTEM_WRITES.test(name) ||
+  (name === 'create_component' && (said as { scope?: unknown } | undefined)?.scope === 'system')
+/** Tools that can be called without naming a project. */
+export const PROJECT_OPTIONAL = (name: string) =>
+  SYSTEM_READS.test(name) || SYSTEM_WRITES.test(name) || name === 'create_component' || name === 'report_done'
+
 /** The argument of a tool that says which project it is for, if it needs one. */
 export const projectArgument = (name: string) => (name === 'list_projects' ? null : (NAMED[name] ?? 'project'))
+
+/** The comments that show as implemented, on screens and on components. */
+function implemented(root: string): string[] {
+  try {
+    const screens = withImplemented(
+      root,
+      listComments(root).filter((c) => !c.component),
+    )
+    return [...screens, ...componentComments(root), ...componentComments(config.systemDir)]
+      .filter((c) => c.implemented)
+      .map((c) => c.id)
+  } catch {
+    // A broken file says nothing of comments; it must not fail the call.
+    return []
+  }
+}
+
+/** The comments on the design system, by whether they still wait, and those carried out. */
+function systemComments() {
+  try {
+    const all = componentComments(config.systemDir)
+    return {
+      waiting: all.filter((c) => c.status === 'open').map((c) => c.id),
+      done: all.filter((c) => c.implemented).map((c) => c.id),
+    }
+  } catch {
+    return { waiting: [], done: [] }
+  }
+}
 
 /** Runs a call of an agent on the project it names, and records it under the message it came from. */
 function runForAgent(name: string, args: unknown, parsed: object, run: () => unknown): unknown {
@@ -48,37 +92,88 @@ function runForAgent(name: string, args: unknown, parsed: object, run: () => unk
   if (typeof replyingTo !== 'string') throw new AppError('replyNeeded')
   const argument = projectArgument(name)
   const value = argument ? given[argument] : undefined
-  if (argument && (typeof value !== 'string' || !value)) throw new AppError('projectNeeded', { argument })
-  const dir = argument ? projectRoot(config.dataDir, value as string) : null
+  const reads = SYSTEM_READS.test(name) && (parsed as { scope?: string }).scope === 'system'
+  // Of the design system alone, named by no project.
+  const ofSystem =
+    !value &&
+    (reads ||
+      writesSystem(name, parsed) ||
+      (name === 'report_done' &&
+        listPrompts(config.systemDir).some(
+          (r) => r.prompt === prompt && (r.replyingTo ?? '') === replyingTo.trim().slice(0, 4000),
+        )))
+  if (!ofSystem && argument && (typeof value !== 'string' || !value)) throw new AppError('projectNeeded', { argument })
+  const dir = argument && !ofSystem ? projectRoot(config.dataDir, value as string) : null
   const exists = !!dir && isProject(dir)
   if (dir && !exists && !BEFORE_IT_EXISTS.test(name)) throw new AppError('noProject', { name: value as string }, 404)
 
   return inProject(exists ? dir : null, () => {
-    const before = isOpen() ? snapshot(current()) : new Map<string, string>()
+    const project = isOpen() ? current() : null
+    // Where the record, and what the message has read, are kept.
+    const home = project ?? (ofSystem ? config.systemDir : null)
+    const before = project ? snapshot(project) : new Map<string, string>()
     const said = parsed as Record<string, unknown>
     // Looked up before the call too: a removed step is gone after it.
     const step = (id: unknown) =>
       isOpen() && name.endsWith('_interaction') ? readMap(current()).interactions.find((i) => i.id === id) : undefined
     const removed = step(said.id)
+    // Several steps added at once are told as the first and how many more.
+    let more = ''
+    // What this call brings about, to be told with its message.
+    const changes = !!home && !READS.test(name)
+    const done = new Set(changes ? implemented(home) : [])
+    // Also get_prompt, which takes comments, though it changes no file.
+    const touches = !!home && (!READS.test(name) || name === 'get_prompt')
+    const systemBefore = touches ? snapshot(config.systemDir) : undefined
+    const commented = touches ? systemComments() : undefined
     const takeIn = () => void (isOpen() && !READS.test(name) && sync())
     let result: unknown
-    if (isOpen()) {
+    if (home) {
       const message = JSON.stringify([prompt, replyingTo.trim()])
-      result = guarded(message, current(), name, said, run, takeIn)
+      result = guarded(message, home, name, said, run, takeIn)
     } else {
       result = run()
       takeIn()
     }
-    if (isOpen()) {
-      const root = current()
-      const about = removed ?? step((result as { interaction?: { id: string } } | undefined)?.interaction?.id)
+    // A project made by the call is there only now. Reading the system alone is not recorded.
+    const root = isOpen() ? current() : ofSystem && !reads ? config.systemDir : null
+    if (root) {
+      const ids = (result as { ids?: string[] } | undefined)?.ids ?? []
+      if (ids.length > 1) more = ` +${ids.length - 1}`
+      const about = removed ?? step(ids[0] ?? (result as { interaction?: { id: string } } | undefined)?.interaction?.id)
       const target = ['file', 'screen', 'name', 'element', 'id'].map((k) => said[k]).find((v) => typeof v === 'string')
       // Both names, so that the app can follow what a person is looking at.
       const to = name === 'rename_screen' ? (said.to as string) : undefined
       const what = about
-        ? { target: about.id, label: `${about.from}：${about.description || about.elementText || about.trigger}` }
-        : { target: target as string | undefined, ...(to && { to, label: `${target as string} → ${to}` }) }
-      recordCall(root, { prompt, replyingTo: replyingTo.trim() }, name, what, changedSince(before, root))
+        ? {
+            target: about.id,
+            label: `${about.from}：${about.description || about.elementText || about.trigger}${more}`,
+          }
+        : name === 'report_done'
+          ? { label: said.summary as string }
+          : name === 'sync_design_system'
+            ? { synced: (result as { changed: SystemItem[] }).changed }
+            : { target: target as string | undefined, ...(to && { to, label: `${target as string} → ${to}` }) }
+      // Set only when the call was about the design system.
+      let system: string[] | undefined
+      if (systemBefore && commented) {
+        const files = changedSince(systemBefore, config.systemDir).filter(isSystemFile)
+        const now = systemComments()
+        const taken = commented.waiting.some((id) => !now.waiting.includes(id))
+        const handled = now.done.some((id) => !commented.done.includes(id))
+        // Without a project the call can only be about the system, changed or not.
+        if (files.length || taken || handled || (!project && writesSystem(name, parsed))) system = files
+      }
+      recordCall(
+        root,
+        { prompt, replyingTo: replyingTo.trim(), turn: typeof given.turn === 'string' ? given.turn : undefined },
+        name,
+        what,
+        root === config.systemDir ? [] : changedSince(before, root),
+        changes ? [...new Set(implemented(root))].filter((id) => !done.has(id)) : [],
+        system,
+      )
+      if (name === 'report_done') closeTurns(prompt, replyingTo)
     }
     return result
   })
@@ -100,7 +195,8 @@ function keepFailure(name: string, args: unknown, error: unknown) {
     } catch {
       // A name that cannot be a project.
     }
-    if (!root || !isProject(root)) root = isOpen() ? current() : null
+    if (!value && writesSystem(name, args)) root = config.systemDir
+    else if (!root || !isProject(root)) root = isOpen() ? current() : null
     if (!root) return
     const said = error instanceof Error ? error.message : String(error)
     // Errors other than ours can name folders of the server.

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Comment, CommentRef, Frozen, Locator } from '../../../shared/types.ts'
-import type { PreviewMessage } from '../../components/Preview.tsx'
+import { forgetStored, type PreviewMessage } from '../../components/Preview.tsx'
 import { useDraft } from '../../components/useDraft.ts'
 import { locatorOf, markers } from './markers.ts'
 import { insert, locatorOfRef, mentioned, NOTHING, numberOf, type Writing } from './placeholders.ts'
@@ -166,6 +166,7 @@ export function useMarking({ draftKey, place, revision, onPick, off }: Options) 
       },
       onFreeze,
       onReload: () => {
+        forgetStored()
         thaw()
         setReload((n) => n + 1)
       },

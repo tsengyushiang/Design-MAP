@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { STEP_TYPES, TRIGGERS } from '../../shared/constants.ts'
 import { AppError } from '../lib/errors.ts'
 import { messages } from '../services/check.ts'
+import { createFeature } from '../services/files.ts'
 import { deleteScreenComments, listComments, renameCommentScreen } from '../services/comments.ts'
 import * as map from '../services/map.ts'
 import * as screens from '../services/screens.ts'
@@ -32,15 +33,45 @@ const saved = ({ interaction, problems }: ReturnType<typeof map.saveInteraction>
   warnings: messages(problems),
 })
 
+/** A step as add_interaction takes it: alone, or one of several. */
+const added = z.object({
+  from: optional,
+  element: optional,
+  type: z.enum(STEP_TYPES).optional(),
+  ...step,
+  items: z.array(z.string()).optional().describe('data-map-item values of repeated rows: a step for each'),
+})
+
+/** Adds several steps, all or none. What is given beside steps holds for each of them. */
+function addSteps({ steps, ...shared }: z.infer<typeof added> & { steps?: z.infer<typeof added>[] }) {
+  const root = current()
+  const all = (steps ?? [{}]).flatMap((own) => {
+    const { items, ...one } = { ...shared, ...own }
+    return items?.length ? items.map((item) => ({ ...one, item })) : [one]
+  })
+  for (const { from, element, type } of all) {
+    if (from === undefined || element === undefined || type === undefined) {
+      throw new AppError('invalidInput', { detail: 'every step needs from, element and type' })
+    }
+  }
+  const before = map.readMap(root)
+  try {
+    const results = all.map((one) => map.saveInteraction(root, one))
+    return {
+      ids: results.map((r) => r.interaction.id),
+      warnings: messages(results.flatMap((r) => r.problems)),
+    }
+  } catch (error) {
+    map.writeMap(root, before)
+    throw error
+  }
+}
+
 export const designActions = {
   create_screen: define(
-    'Add a feature folder with its HTML, CSS and JS. template: blank, list or form',
-    { name: text, template: optional },
-    (a) => {
-      screens.createScreen(current(), a.name, a.template || undefined)
-      screens.syncScreens(current(), current())
-      return { file: screens.screenPath(a.name) }
-    },
+    'Add a feature folder with its HTML, CSS and JS. Give html (a whole page, or what goes in its body), css and js to write them at once; the links to the CSS and the deferred JS are added. Without html: a template (blank, list or form), and the HTML it made is returned',
+    { name: text, template: optional, html: optional, css: optional, js: optional },
+    ({ name, ...given }) => createFeature(name, given),
     agent,
   ),
   rename_screen: define(
@@ -90,9 +121,9 @@ export const designActions = {
     agent,
   ),
   add_interaction: define(
-    `Record a step of the usage guide. It only records: the project's JavaScript does the work. from: the screen. element: the data-map-key or data-map-id of what is acted on. type: ${STEP_TYPES.join(', ')}`,
-    { from: text, element: text, type: z.enum(STEP_TYPES), ...step },
-    (a) => saved(map.saveInteraction(current(), a)),
+    `Record a step of the usage guide. It only records: the project's JavaScript does the work. from: the screen. element: the data-map-key or data-map-id of what is acted on. type: ${STEP_TYPES.join(', ')}. Add all the steps of a change in one call, as steps; fields given beside it hold for each. Returns ids and warnings`,
+    { ...added.shape, steps: z.array(added).min(1).optional() },
+    (a) => addSteps(a),
     agent,
   ),
   update_interaction: define(

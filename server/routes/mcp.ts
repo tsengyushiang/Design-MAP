@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { actions, projectArgument, runAction } from '../actions/index.ts'
+import { actions, projectArgument, runAction, PROJECT_OPTIONAL } from '../actions/index.ts'
 import { requireTrusted } from '../middleware/security.ts'
 import { AppError } from '../lib/errors.ts'
 import { isProject, projectRoot } from '../services/project.ts'
@@ -12,15 +12,20 @@ import { RULES } from '../services/templates.ts'
 const INSTRUCTIONS = `Design MAP: screens people can use and comment on. Projects are static HTML with real CSS and
 JavaScript.
 
+Every tool takes these besides its own arguments.
 Each message of the user is recorded. Send it once, with your first call for it: "prompt", what
 the user typed, word for word and complete (people read it later, so never shorten, translate or
 reword it), and "replyingTo", the question or suggestions of yours that it answers, or "" if none.
 The result names a "turn": later calls for the same message pass that instead. A new message is a
 new turn: send its prompt. Call get_context first: it returns the pages of the specification and the
-latest messages about the project.
+latest messages about the project. With kit: true, for a project you do not know yet, it adds the
+tokens, components, terminology and files, so that they need no reading one by one; create_project
+returns the same.
+When everything the message asked for is done, call report_done last, with one line of what was
+done in the user's language. Without it the app cannot tell that you finished.
 
 To change part of a file use edit_file, which sends only what differs; update_file is for new files
-and rewrites.
+and rewrites. For a component, likewise: update_component with edits, get_component with parts.
 The user writes comments on the screens: get_prompt takes them. A result may carry a
 notice that some arrived: follow it. The specification in spec/ is what
 the person reads about the project: keep it in step with the screens, in the same go, and write down
@@ -29,7 +34,8 @@ there what is decided or left open as soon as it is.
 Do not try out a design change yourself, in a browser or by running it: fix the warnings that come
 back and leave the rest to the user, who looks at it in the app.
 
-Every call names its project. If the user did not say which project is meant, ask them; list_projects
+Every call names its project in "project", except those of the design system alone:
+its tokens, terminology and components changed, or read with scope "system". If the user did not say which project is meant, ask them; list_projects
 shows the names. Never guess.
 
 A project has its own copy of the design system (tokens, terminology, base styles, components,
@@ -39,7 +45,8 @@ change any project. When the user asks for the latest design system in a project
 sync_design_system, and never otherwise. Nothing is kept of how files were: no change can be
 undone.
 
-Read README.md and terminology.yaml before changing files. To bring in existing HTML, analyse it,
+Read terminology.yaml before changing files. A project's README.md starts with the rules below:
+read it only for rules the project added. To bring in existing HTML, analyse it,
 split it, add data-map-key and data-map-item, work out the steps, and upload everything with
 import_project.
 
@@ -70,18 +77,14 @@ function notices(name: string, args: unknown) {
 /** The input of a tool as agents see it: with the message it is for, and the project. */
 function schema(name: string, input: z.ZodObject) {
   const json = z.toJSONSchema(input, { io: 'input' }) as { properties?: object; required?: string[] }
-  const word = (description: string) => ({ type: 'string', description })
+  // Said once, in the instructions: a description here would be repeated on every tool.
+  const word = { type: 'string' }
   const named = projectArgument(name) === 'project'
-  const added = {
-    turn: word('Instead of prompt and replyingTo, after the first call for a message'),
-    prompt: word("The user's message, word for word"),
-    replyingTo: word('With prompt: what of yours it answers, or ""'),
-    ...(named && { project: word('Project name') }),
-  }
+  const added = { turn: word, prompt: word, replyingTo: word, ...(named && { project: word }) }
   return {
     ...json,
     properties: { ...added, ...json.properties },
-    required: [...new Set([...(named ? ['project'] : []), ...(json.required ?? [])])],
+    required: [...new Set([...(named && !PROJECT_OPTIONAL(name) ? ['project'] : []), ...(json.required ?? [])])],
   }
 }
 
@@ -103,10 +106,17 @@ export function handleMcp({ id, method, params }: Message): object | null {
     // Given even when the call fails, so that the message need not be written again.
     const turn = turnOf(params?.arguments)
     const told = turn
-      ? [{ type: 'text', text: `turn: ${turn} (pass it instead of prompt and replyingTo for this message)` }]
+      ? [
+          {
+            type: 'text',
+            text: `turn: ${turn} (pass it instead of prompt and replyingTo for this message; when all of it is done, call report_done)`,
+          },
+        ]
       : []
     try {
-      const result = runAction(params?.name ?? '', params?.arguments, 'mcp')
+      // The turn goes with the call, so that it is recorded with its message.
+      const given = turn ? { turn, ...(params?.arguments as object) } : params?.arguments
+      const result = runAction(params?.name ?? '', given, 'mcp')
       const text = typeof result === 'string' ? result : result === null ? 'Done' : JSON.stringify(result)
       return reply({ content: [{ type: 'text', text }, ...notices(params?.name ?? '', params?.arguments), ...told] })
     } catch (error) {

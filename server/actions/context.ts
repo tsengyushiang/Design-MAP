@@ -1,5 +1,7 @@
 import path from 'node:path'
+import { z } from 'zod'
 import type { PromptRecord } from '../../shared/types.ts'
+import { startingKit } from '../services/kit.ts'
 import { readMap } from '../services/map.ts'
 import * as prompts from '../services/prompts.ts'
 import { specFiles } from '../services/spec.ts'
@@ -53,7 +55,7 @@ function directory(root: string) {
  * What someone new to the project needs: the pages of its specification and what was asked last.
  * It is read on every message, so it is kept short.
  */
-function context() {
+function context({ kit }: { kit?: boolean }) {
   if (!isOpen()) return { project: null, screens: [], spec: [], earlier: [], prompts: [] }
   const root = current()
   const records = prompts.listPrompts(root)
@@ -65,6 +67,7 @@ function context() {
   return {
     project: path.basename(root),
     screens: directory(root),
+    ...(kit && { kit: startingKit(root) }),
     ...specOverview(root, records),
     earlier: sent
       .slice(0, -WHOLE)
@@ -73,6 +76,7 @@ function context() {
       time: record.time,
       prompt: cut(record.prompt, 800),
       ...(record.replyingTo && { replyingTo: cut(record.replyingTo, 300) }),
+      done: record.calls.findLast((c) => c.tool === 'report_done')?.label,
       ...(record === changed && { files: record.files.slice(0, FILES) }),
       ...(record === changed && record.files.length > FILES && { moreFiles: record.files.length - FILES }),
     })),
@@ -80,9 +84,15 @@ function context() {
 }
 
 export const contextActions = {
+  report_done: define(
+    "Call once, last, when the user's message is fully done (also when it was only a question), so that the app shows it as done. summary: one short line of what was done, in the user's language, in words of screens and features, not file names",
+    { summary: z.string().trim().min(1).max(300) },
+    () => null,
+    agent,
+  ),
   get_context: define(
-    'The screens by folder with their titles, pages of the specification (read_file them; list_files shows all) and the latest messages people sent about the project (older ones in a line each), with the files last changed. Call it before deciding anything',
-    {},
+    'The screens by folder with their titles, pages of the specification (read_file them; list_files shows all) and the latest messages people sent about the project (older ones in a line each), with the files last changed. Call it before deciding anything. kit: true adds what is needed to start writing (tokens, components, terminology, files): once, for a project you do not know yet',
+    { kit: z.boolean().optional() },
     context,
     agent,
   ),

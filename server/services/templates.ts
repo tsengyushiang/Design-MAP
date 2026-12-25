@@ -98,6 +98,16 @@ export const defaultTokens = `:root {
 }
 `
 
+/** Links follow the token too, instead of the browser's blue. A class on a link still wins. */
+export const linkStyles = `a {
+  color: var(--color-primary);
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+`
+
 export const defaultBase = `/* A hidden element stays hidden whatever class it has. Scripts show it. */
 [hidden] { display: none !important; }
 
@@ -117,7 +127,8 @@ h1 {
   font-size: var(--font-size-title);
   font-weight: var(--font-weight-bold);
 }
-`
+
+${linkStyles}`
 
 /** The rules of built-in components, written like a single style sheet and then split. */
 export const defaultStyles = `.card {

@@ -18,6 +18,8 @@ interface Props extends Pick<PageProps, 'state' | 'act'> {
   screen: string
   selected?: string
   onShow: (comment: Comment) => void
+  /** On the design system: its own activity, not that of the project. */
+  shared?: boolean
   /** Shown first. */
   children?: ReactNode
 }
@@ -27,23 +29,27 @@ const short = { dateStyle: 'short', timeStyle: 'short' } as const
 const noYear = { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' } as const
 
 /** What an agent is doing now and what is still to do. The past opens in a window. */
-export function Activity({ state, act, comments, missing, screen, selected, onShow, children }: Props) {
+export function Activity({ state, act, comments, missing, screen, selected, onShow, shared, children }: Props) {
   const { t, i18n } = useTranslation()
-  const { call, failed, seconds, busy, waiting } = useActivity(state.prompts, state.failure)
+  const { call, failed, done, seconds, busy, waiting } = useActivity(
+    shared ? state.systemPrompts : state.prompts,
+    shared ? state.systemFailure : state.failure,
+  )
   const callText = useCallText(state.map.interactions)
   const [open, setOpen] = useState(false)
   const close = () => setOpen(false)
   // The state holds the calls of the latest messages only.
   const [full, setFull] = useState<PromptRecord[]>()
-  const newest = state.prompts.at(-1)?.calls.at(-1)?.time
+  const prompts = shared ? state.systemPrompts : state.prompts
+  const newest = prompts.at(-1)?.calls.at(-1)?.time
   useEffect(() => {
     if (!open) return
-    void fetch('/api/history', { headers: about() })
+    void fetch(shared ? '/api/history?system' : '/api/history', { headers: about() })
       .then((res) => (res.ok ? res.json() : undefined))
       .then(setFull)
-  }, [open, newest, state.path])
+  }, [open, newest, state.path, shared])
   // The last task stays after the agent stops, so that what it did is not missed.
-  const last = state.prompts.at(-1)
+  const last = prompts.at(-1)
   // What an agent has comes before what still waits for one. Done ones are in the history.
   const todo = comments
     .filter((c) => !c.implemented)
@@ -64,16 +70,16 @@ export function Activity({ state, act, comments, missing, screen, selected, onSh
 
   // One line of time, newest first: messages when they were sent, comments when they were done.
   const past = [
-    ...(full ?? state.prompts).map((record) => ({ time: record.time, record })),
+    ...(full ?? prompts).map((record) => ({ time: record.time, record })),
     ...comments
       .filter((c) => c.implemented)
       .map((comment) => ({ time: comment.resolvedAt ?? comment.time ?? '', comment })),
   ].toSorted((a, b) => b.time.localeCompare(a.time))
 
-  const text = call ? callText(call) : t('live.empty')
+  const text = done ? t('live.done') : call ? callText(call) : t('live.empty')
   const doing = failed ? t('live.failed', { what: text }) : text
   // A file is named without its folders here: the line is short. The whole text is its tooltip.
-  const file = call?.target?.includes('/') ? call.target : undefined
+  const file = !done && call?.target?.includes('/') ? call.target : undefined
   const brief = file ? doing.replace(file, file.slice(file.lastIndexOf('/') + 1)) : doing
 
   const ago = () => {
@@ -92,8 +98,9 @@ export function Activity({ state, act, comments, missing, screen, selected, onSh
 
   const task = last ? (
     <>
-      <p className="muted task-label">{status()}</p>
-      <PromptEntry key={last.id} record={last} steps={state.map.interactions} open />
+      {/* A finished one says so itself, with what was done. */}
+      {!done && <p className="muted task-label">{status()}</p>}
+      <PromptEntry key={last.id} record={last} state={state} />
     </>
   ) : (
     <p className="muted">{t('live.idle')}</p>
@@ -101,7 +108,11 @@ export function Activity({ state, act, comments, missing, screen, selected, onSh
 
   return (
     <>
-      <div className={['live', busy && 'busy', waiting && 'waiting', failed && 'failed'].filter(Boolean).join(' ')}>
+      <div
+        className={['live', busy && 'busy', waiting && 'waiting', done && 'done', failed && 'failed']
+          .filter(Boolean)
+          .join(' ')}
+      >
         <span className="pulse" />
         <span className="doing" role="status" title={failed ? `${doing}\n${failed.error}` : doing}>
           {brief}
@@ -126,12 +137,7 @@ export function Activity({ state, act, comments, missing, screen, selected, onSh
           {!past.length && <p className="muted">{t('live.empty')}</p>}
           {past.map((entry) =>
             'record' in entry ? (
-              <PromptEntry
-                key={entry.record.id}
-                record={entry.record}
-
-                steps={state.map.interactions}
-              />
+              <PromptEntry key={entry.record.id} record={entry.record} state={state} />
             ) : (
               <div key={entry.comment.id} className="entry">
                 <p className="muted">

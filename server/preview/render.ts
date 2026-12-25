@@ -36,12 +36,25 @@ const bridge = () => {
   /** Clicks since the page loaded: how to get here again. */
   const trail: At[] = []
 
-  // Without an origin there is no storage, but a page opened from a folder has it.
+  // Without an origin there is no storage, but a page opened from a folder has it. What a page
+  // stores is kept in the name of the frame, which the next page in it still has, and told to the
+  // app, which gives it to the frames it makes later.
+  let kept: Record<string, Record<string, string>> = {}
+  try {
+    kept = { ...JSON.parse(window.name) }
+  } catch {
+    // Nothing kept yet.
+  }
   for (const name of ['localStorage', 'sessionStorage']) {
     try {
       void (host[name] as Storage).length
     } catch {
-      const data = new Map<string, string>()
+      const data = new Map<string, string>(Object.entries(kept[name] ?? {}))
+      const keep = () => {
+        kept[name] = Object.fromEntries(data)
+        window.name = JSON.stringify(kept)
+        send({ type: 'storage', storage: window.name })
+      }
       Object.defineProperty(window, name, {
         configurable: true,
         value: {
@@ -50,9 +63,18 @@ const bridge = () => {
           },
           key: (i: number) => [...data.keys()][i] ?? null,
           getItem: (k: string) => data.get(k) ?? null,
-          setItem: (k: string, v: string) => void data.set(k, String(v)),
-          removeItem: (k: string) => void data.delete(k),
-          clear: () => data.clear(),
+          setItem: (k: string, v: string) => {
+            data.set(k, String(v))
+            keep()
+          },
+          removeItem: (k: string) => {
+            data.delete(k)
+            keep()
+          },
+          clear: () => {
+            data.clear()
+            keep()
+          },
         },
       })
     }

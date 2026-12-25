@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { config } from '../config.ts'
 import { AppError } from '../lib/errors.ts'
+import { replaceExact, type Edit } from '../lib/edits.ts'
 import { resolveInside, writeAtomic } from '../lib/files.ts'
 import { carryIds } from '../lib/html.ts'
 import type { Problem } from '../../shared/types.ts'
@@ -11,7 +12,8 @@ import { assertFollowsSystem } from './compliance.ts'
 import { deleteScreenComments } from './comments.ts'
 import { locate, parseMap, readMap, stepProblems, writeMap } from './map.ts'
 import { createProject, isProject, projectRoot } from './project.ts'
-import { deleteScreen, screenNames, syncScreens, writeIndex } from './screens.ts'
+import { createScreen, deleteScreen, readScreen, screenNames, screenPath, syncScreens, writeIndex } from './screens.ts'
+import { page } from './templates.ts'
 import { isSpecFile, undescribed } from './spec.ts'
 import { applySystem, BASE_FILE, isSystemFile, normalizeSystem } from './system.ts'
 import { addFont } from './tokens.ts'
@@ -31,6 +33,31 @@ function place(root: string, file: string) {
 }
 
 const readIfThere = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '')
+
+/**
+ * A new feature, from a template or with what is given: html is a whole page or the body of one.
+ * The links to its CSS and JS are added either way.
+ */
+export function createFeature(name: string, { template, html, css, js }: Record<string, string | undefined>) {
+  const root = current()
+  const content = html === undefined || /<html[\s>]/i.test(html) ? html : page(name, html)
+  // Refused before anything is made.
+  if (content !== undefined) assertFollowsSystem(root, content)
+  createScreen(root, name, content === undefined ? template : undefined)
+  const file = screenPath(name)
+  for (const [extension, source] of Object.entries({ css, js })) {
+    if (source !== undefined) writeAtomic(path.join(root, `features/${name}/${name}.${extension}`), source)
+  }
+  const own = { css: `features/${name}/${name}.css`, js: `features/${name}/${name}.js` }
+  if (content !== undefined) {
+    const { warnings } = updateFile(file, content)
+    const problems = js === undefined ? [] : messages(fileProblems(root, own.js))
+    return { file, ...own, warnings: [...warnings, ...problems] }
+  }
+  syncScreens(root, root)
+  // With its references: an agent that rewrites the page should know what it holds.
+  return { file, ...own, content: readScreen(root, name) }
+}
 
 export function updateFile(file: string, content: string) {
   const root = current()
@@ -64,11 +91,6 @@ export function updateFile(file: string, content: string) {
   return { warnings: messages(problems) }
 }
 
-export interface Edit {
-  old: string
-  new: string
-}
-
 /** Replaces parts of a file, all or nothing, and then is a write like any other. */
 export function editFile(file: string, edits: Edit[]) {
   const root = current()
@@ -79,20 +101,7 @@ export function editFile(file: string, edits: Edit[]) {
   // Base styles are written to the design system, so that is the file that is edited.
   const source = base ? path.join(config.systemDir, BASE_FILE) : target
   if (!fs.existsSync(source) || !fs.statSync(source).isFile()) throw new AppError('noFile', { file }, 404)
-  let content = fs.readFileSync(source, 'utf8')
-  const windows = content.includes('\r\n')
-  edits.forEach((edit, i) => {
-    let { old, new: next } = edit
-    // Agents write plain line ends, whatever the file uses.
-    if (windows && !content.includes(old)) {
-      old = old.replace(/\r?\n/g, '\r\n')
-      next = next.replace(/\r?\n/g, '\r\n')
-    }
-    const at = content.indexOf(old)
-    if (at < 0) throw new AppError('editNotFound', { n: i + 1, file })
-    if (content.indexOf(old, at + 1) >= 0) throw new AppError('editNotOnce', { n: i + 1, file })
-    content = content.slice(0, at) + next + content.slice(at + old.length)
-  })
+  const content = replaceExact(fs.readFileSync(source, 'utf8'), edits, file)
   return updateFile(file, content)
 }
 

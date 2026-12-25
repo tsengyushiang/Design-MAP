@@ -71,7 +71,8 @@ A page is shown in a sandboxed frame without an origin, where the project's scri
 catches events before the project hears them. It locates and marks elements (again when the page
 changes), holds states, delays timers while frozen, replays the clicks of a comment, forwards
 shortcut keys and reports which screen a link led to. It also stands in for `localStorage`, which a
-page without an origin does not have. A project's preview is reloaded only when the revision of the
+page without an origin does not have; what is stored there is kept in the frame's name and by the
+app, for the next page. A project's preview is reloaded only when the revision of the
 page shown changes (`pageRevisions` in `services/snapshot.ts`); the script reports the scroll
 position and takes it back after such a reload.
 

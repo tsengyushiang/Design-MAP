@@ -177,14 +177,29 @@ function setEntry(document: Document, at: string[], value: string, description?:
   }
 }
 
-export function writeToken(root: string, name: string, value: string, description?: string) {
-  if (!readTokens(root).some((t) => t.name === name)) throw new AppError('tokenNotFound', { name }, 404)
-  const next = checkValue(value)
+export interface TokenChange {
+  name: string
+  value: string
+  description?: string
+}
+
+/** Changes several tokens, all or none. */
+export function writeTokens(root: string, changes: TokenChange[]) {
+  const known = new Set(readTokens(root).map((token) => token.name))
+  const checked = changes.map(({ name, value, description }) => {
+    if (!known.has(name)) throw new AppError('tokenNotFound', { name }, 404)
+    return { name, value: checkValue(value), description: description?.trim() }
+  })
   edit(root, (document) => {
-    const keys = location(name)
-    setEntry(document, document.hasIn(keys) ? keys : [name.slice(2)], next, description?.trim())
+    for (const { name, value, description } of checked) {
+      const keys = location(name)
+      setEntry(document, document.hasIn(keys) ? keys : [name.slice(2)], value, description)
+    }
   })
 }
+
+export const writeToken = (root: string, name: string, value: string, description?: string) =>
+  writeTokens(root, [{ name, value, description }])
 
 export function addToken(root: string, name: string, value: string, description?: string) {
   if (!name.startsWith('--') || !NAME.test(name.slice(2))) throw new AppError('tokenNameExample')
