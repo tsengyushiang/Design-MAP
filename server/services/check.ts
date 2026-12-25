@@ -131,6 +131,15 @@ export function references(root: string): Reference[] {
 const idsOn = (root: string, screen: string) =>
   new Set(bodyElements(read(root, pageOf(screen))).map((e) => attr(e, 'data-map-id')))
 
+/** The references among `list` that hold now, to tell afterwards which of them a write broke. */
+export function holding(root: string, list: Reference[]): Reference[] {
+  const ids = new Map<string, Set<string | undefined>>()
+  return list.filter(({ screen, id }) => {
+    if (!ids.has(screen)) ids.set(screen, idsOn(root, screen))
+    return ids.get(screen)!.has(id)
+  })
+}
+
 /** The references among `list` whose element is no longer there. */
 export function broken(root: string, list: Reference[]): Problem[] {
   const ids = new Map<string, Set<string | undefined>>()
@@ -147,10 +156,15 @@ function missingSteps(root: string, screen: string, steps: Interaction[]): Probl
   const file = screenPath(screen)
   return bodyElements(read(root, file)).flatMap((el) => {
     const leads = /\.html/.test(attr(el, 'href') ?? '') || attr(el, 'data-open') !== undefined
+    const key = attr(el, 'data-map-key')
+    const item = itemOf(el)
     const covered = steps.some(
-      (s) => s.from === screen && (s.element === attr(el, 'data-map-id') || s.key === attr(el, 'data-map-key')),
+      (s) =>
+        s.from === screen &&
+        (s.element === attr(el, 'data-map-id') || (!!key && s.key === key && (!s.item || s.item === item))),
     )
-    return leads && !covered ? [{ code: 'noStep' as const, params: { file, text: words(el) } }] : []
+    const where = item ? ` (data-map-item="${item}")` : ''
+    return leads && !covered ? [{ code: 'noStep' as const, params: { file, text: words(el), item: where } }] : []
   })
 }
 

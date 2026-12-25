@@ -37,11 +37,8 @@ columns, and under 900px the right one goes below the screen, with the comment b
 design and specification look alike.
 
 - **Left:** the screens, in folders that fold when a screen names one (`<meta name="map:group"
-  content="會員/訂單">`, written by agents); under the open one, its steps from `map.json`, in order, without numbers: a hollow mark and grey text for one that is
-  not on the screen yet.
-  Those marks are there before any step is chosen and follow the screen as it changes. Choosing a step frames the element and shows the expected result
-  and notes beside it. A step can be commented on. Steps that point at
-  something gone are marked. The map only records: it drives nothing, and there is no map page.
+  content="會員/訂單">`, written by agents). The map only records: it drives
+  nothing.
 - **Middle:** the screen, as tall as the window, running its own JavaScript.
 - **Right:** what matters now. At the top the last thing an agent did and how long ago (green for a
   minute; the server sees only tool calls, so not when an agent is thinking or done), with a
@@ -49,9 +46,14 @@ design and specification look alike.
   it changed, and implemented comments, in one line of time, newest first: a comment stands where it was
   taken). The same minute puts ● before the browser tab's
   title and a green dot on its icon, for the open project. Below, the message being worked on (執行中), which
-  stays as the last one (剛完成) after the agent stops, and the comments not yet implemented; then the comment box.
+  stays as the last one. The server cannot tell when an agent is done, so after a
+  minute without a call it says it waits for the next step, and after three how long there has been
+  no activity; then and the comments not yet implemented; then the comment box.
 - **Mark interactions** (標示互動), in the screen's toolbar, frames every element of the screen that
-  has a step, so that what can be done there is seen at once.
+  has a step in `map.json`, so that what can be done there is seen at once; pointing at a frame says
+  what the step does. No steps are listed. Elements in hidden blocks and dialogs are framed once they
+  show: by using the screen, or with "show hidden blocks". A comment about a step (made through MCP,
+  or earlier) is shown and located like any other.
 
 The page follows what happens on the server by itself, and connects again after the server was away.
 
@@ -60,22 +62,32 @@ The page follows what happens on the server by itself, and connects again after 
 So that a project can be picked up again, by the same person or someone else.
 
 - The unit is one message a person typed to an agent. The server only sees tool calls, so every
-  tool takes `prompt`, the message word for word, and refuses without it. Calls in a row with the
+  call carries the message: `prompt`, word for word, or the short `turn` id that the result of a
+  call with `prompt` gave, so that the message is written only once. A call with neither, or with a
+  turn the server does not know (it forgets them on a restart), is refused. Calls in a row with the
   same message are one record, unless two hours lie between them.
-- A short answer ("好") says nothing alone, so every call also takes `replyingTo`: what the agent
+- A short answer ("好") says nothing alone, so `prompt` also goes with `replyingTo`: what the agent
   had said that the message answers, or an empty string. It is shown above the message, in the
   history window and in `get_context`. The same words answering something else are a new record.
 - A record holds the message and what the server saw: every tool call with what it was about, and
   the files changed. The words are as the agent passed them on.
 - The copies of the design system that a new project is given are not listed.
-- It appears on the Screens page with the first call and grows with each one.
-- `get_context` returns the pages of the specification and the latest messages with their files.
+- It appears on the Screens page with the first call and grows with each one. A dot marks the
+  screens and specification pages changed since the app was loaded and not opened since. A failed call that is newer than the last successful one takes its
+  place in the activity line. A call with an unknown turn is not kept as a failure.
+- `get_context` returns the screens by folder with their titles, the pages of the specification (in a large one the index, the pages lately
+  changed and how many more each folder has), the last three messages (long ones cut
+  short), the five before them in a line each, and the files of the latest one that changed any.
 - Kept in `.map/` (`prompts.json`), so it is not part of downloads. There is no
   login: anyone who can open the app can read what was typed.
 - Every tool call names its project (`project`), so what the app shows never decides what an agent
   changes; an agent that was not told which one asks. The prompt made from comments starts with
   the project's name; otherwise the user says it.
-- Two agents working on the same project at once break each other's records into pieces.
+- Agents working at the same time each keep one record per message, wherever it is among the
+  others; the one with the newest call is last.
+- A whole file is not written over what someone else changed: the server remembers which version
+  each message last read or wrote and refuses `update_file` (and the other whole-file writes) on a
+  newer one, until it is read again. `edit_file` goes through when its parts still match.
 
 ## Project spec
 
@@ -163,13 +175,36 @@ checked and downloaded with that copy, so a change to the system touches no proj
 
 - A screen is a feature: `features/<name>/` with its HTML, CSS and JS. The list shows every one. Screens
   are added, renamed and deleted by asking an agent (`create_screen`, `rename_screen`,
-  `delete_screen`), not in the app.
+  `delete_screen`), not in the app. A screen renamed while it is looked at stays shown, and the call
+  answers with the files it changed and any specification page still under the old name. The list names screens by their page titles (the id is the tooltip) and follows the links from
+  the start: the screens and folders reached first come first. A project opens on the overview ("總覽"), its first tab,
+  with its own address: the folders as rows of cards, with arrows where links lead onwards (none
+  back, none twice; from one row to the next by the left side). The arrows
+  are bare lines; pointing at or focusing a card picks out the ones to and from it, fades the rest
+  and says the steps at the cards at their other ends. A screen the specification tells of but is
+  not made is dashed and named by the words linking to it. The map stays on the
+  left; on the right is the screen of the card picked (the start screen before one is), to be used,
+  with its page of the specification below it, each scrolling on its own, either alone where there
+  is no other. The picked card stands out, is scrolled into sight and keeps its arrows told while no
+  other is pointed at; links followed on the right pick the screen they lead to, as does a page of the specification
+  about one screen; an index or a topic page leaves the pick as it is. The preview has
+  "mark interactions", as on the screens tab, and a button to that tab, where comments are made.
+  Under 900px the preview goes below the map. The
+  map is dragged by its background or moved by the wheel, and zoomed around the pointer with Ctrl and
+  the wheel or by pinching; "全覽" brings the whole of it into sight, and it stays as left until then. The dividers, between
+  map and preview and between screen and specification, are dragged or moved with the arrow keys,
+  and the browser remembers where they are. The screens tab keeps the screen looked at last. Folders of the list fold and stay so, show how many
+  of their screens changed. `get_map` can be asked for one
+  screen or group. A step on a
+  repeated item names which one, by the item's heading or first words.
 - Links to the tokens, base styles and the components a page uses are added by the server.
 - Links between features are ordinary relative links, so they work from `index.html` too.
 
 ### Editor
 
-- Preview only, no code view. It reloads when files change, not when a comment is added.
+- Preview only, no code view. It reloads when what the page shown is made of changes (its feature
+  folder, or its specification page, and the shared styles, components and assets), not when other
+  files do or a comment is added. It stays where it was scrolled to.
 - The preview runs the project's JavaScript. "Annotate" (C, Esc to stop) catches the events
   instead, so that a click selects an element and triggers nothing; the one under the pointer is
   framed first. It sits with Freeze, Reload and "Show hidden blocks" in a floating toolbar under the
@@ -195,7 +230,7 @@ checked and downloaded with that copy, so a change to the system touches no proj
 
 
 ### Comments
-- One comment box. A comment is about the selected element, a step, or with nothing selected the
+- One comment box. A comment is about the selected element or with nothing selected the
   whole screen. New screens are asked for there too.
 - An element made by JavaScript is found again by its static parent, `data-map-item` and
   `data-map-key`. Without a key it is found by position and text and marked "may be inaccurate"; one
@@ -280,7 +315,7 @@ name's tooltip. It is annotated exactly like a screen: the same floating toolbar
 
 Context (`get_context`), projects and files
 (`list_projects`, `create_project`, `import_project`,
-`list_files`, `read_file`, `update_file`, `delete_file`, `upload_asset`), screens and the guide
+`list_files`, `read_file`, `update_file`, `edit_file`, `delete_file`, `upload_asset`), screens and the guide
 (`create_screen`, `rename_screen`, `delete_screen`, `set_start`, `get_map`, `add_interaction`, `update_interaction`,
 `delete_interaction`), the token, terminology and component operations, `check_screens`,
 `sync_design_system`, and the review operations in the review spec. Deleting a project is not offered to

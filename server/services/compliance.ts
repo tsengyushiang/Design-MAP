@@ -25,9 +25,15 @@ export function systemRules(system: string): Rules {
 /** Chinese and Japanese have no spaces between words, so there the text only has to contain it. */
 function uses(text: string, word: string): boolean {
   if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word)) return text.includes(word)
-  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'iu').test(text)
+  // Making the expression costs far more than using it, and every text of every screen asks.
+  let pattern = patterns.get(word)
+  if (!pattern) {
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    patterns.set(word, (pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'iu')))
+  }
+  return pattern.test(text)
 }
+const patterns = new Map<string, RegExp>()
 
 /** Everything about one screen that goes against the design system. */
 export function checkScreen(source: string, { terms, components }: Rules): Problem[] {

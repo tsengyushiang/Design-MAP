@@ -6,7 +6,8 @@ import { exportProject, restoreProject } from '../services/archive.ts'
 import { projectRoot } from '../services/project.ts'
 import { zipFolder } from '../services/snapshot.ts'
 import { config } from '../config.ts'
-import { current, getState, openProject, subscribe, viewing } from '../services/workspace.ts'
+import { listPrompts } from '../services/prompts.ts'
+import { current, getState, isOpen, openProject, subscribe, viewing } from '../services/workspace.ts'
 
 export const apiRouter = Router()
 
@@ -15,6 +16,11 @@ const scoped = <T>(name: unknown, run: () => T): T => (typeof name === 'string' 
 const header = (req: Request) => decodeURIComponent(req.get('x-map-project') ?? '')
 
 apiRouter.get('/state', (req, res) => void res.json(scoped(header(req), getState)))
+
+/** The messages with all their calls, which the state leaves out for older ones. */
+apiRouter.get('/history', (req, res) => {
+  scoped(header(req), () => res.json(isOpen() ? listPrompts(current()).slice(-100) : []))
+})
 
 apiRouter.get('/events', (_req, res) => {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })

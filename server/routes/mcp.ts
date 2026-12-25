@@ -6,15 +6,21 @@ import { AppError } from '../lib/errors.ts'
 import { isProject, projectRoot } from '../services/project.ts'
 import { config } from '../config.ts'
 import { announce } from '../services/comments.ts'
+import { turnOf } from '../services/turns.ts'
 import { RULES } from '../services/templates.ts'
 
 const INSTRUCTIONS = `Design MAP: screens people can use and comment on. Projects are static HTML with real CSS and
 JavaScript.
 
-Every call carries "prompt": what the user typed last, word for word and complete. It is the record
-people read later, so never shorten, translate or reword it. With it goes "replyingTo": the question or
-suggestions of yours that it answers, or "" if it answers none. Call get_context first: it returns the
-pages of the specification and the latest messages about the project.
+Each message of the user is recorded. Send it once, with your first call for it: "prompt", what
+the user typed, word for word and complete (people read it later, so never shorten, translate or
+reword it), and "replyingTo", the question or suggestions of yours that it answers, or "" if none.
+The result names a "turn": later calls for the same message pass that instead. A new message is a
+new turn: send its prompt. Call get_context first: it returns the pages of the specification and the
+latest messages about the project.
+
+To change part of a file use edit_file, which sends only what differs; update_file is for new files
+and rewrites.
 The user writes comments on the screens: get_prompt takes them. A result may carry a
 notice that some arrived: follow it. The specification in spec/ is what
 the person reads about the project: keep it in step with the screens, in the same go, and write down
@@ -64,22 +70,18 @@ function notices(name: string, args: unknown) {
 /** The input of a tool as agents see it: with the message it is for, and the project. */
 function schema(name: string, input: z.ZodObject) {
   const json = z.toJSONSchema(input, { io: 'input' }) as { properties?: object; required?: string[] }
-  const prompt = {
-    type: 'string',
-    description:
-      "The user's latest message, word for word and complete, not a summary. The same on every call made for it",
+  const word = (description: string) => ({ type: 'string', description })
+  const named = projectArgument(name) === 'project'
+  const added = {
+    turn: word('Instead of prompt and replyingTo, after the first call for a message'),
+    prompt: word("The user's message, word for word"),
+    replyingTo: word('With prompt: what of yours it answers, or ""'),
+    ...(named && { project: word('Project name') }),
   }
-  const project = { type: 'string', description: 'Name of the project this call is for' }
-  const replyingTo = {
-    type: 'string',
-    description:
-      'What you had said that this message answers: your question or suggestions, in your own words as the user saw them. A "yes" or "the second one" means nothing without it. Empty string only when the message answers nothing you said',
-  }
-  const added = { prompt, replyingTo, ...(projectArgument(name) === 'project' && { project }) }
   return {
     ...json,
     properties: { ...added, ...json.properties },
-    required: [...new Set([...Object.keys(added), ...(json.required ?? [])])],
+    required: [...new Set([...(named ? ['project'] : []), ...(json.required ?? [])])],
   }
 }
 
@@ -98,16 +100,21 @@ export function handleMcp({ id, method, params }: Message): object | null {
   if (method === 'ping') return reply({})
   if (method === 'tools/list') return reply({ tools: tools() })
   if (method === 'tools/call') {
+    // Given even when the call fails, so that the message need not be written again.
+    const turn = turnOf(params?.arguments)
+    const told = turn
+      ? [{ type: 'text', text: `turn: ${turn} (pass it instead of prompt and replyingTo for this message)` }]
+      : []
     try {
       const result = runAction(params?.name ?? '', params?.arguments, 'mcp')
       const text = typeof result === 'string' ? result : result === null ? 'Done' : JSON.stringify(result)
-      return reply({ content: [{ type: 'text', text }, ...notices(params?.name ?? '', params?.arguments)] })
+      return reply({ content: [{ type: 'text', text }, ...notices(params?.name ?? '', params?.arguments), ...told] })
     } catch (error) {
       // Other errors can name folders of the server.
       const known = error instanceof AppError
       if (!known) console.error(error)
       const text = known ? error.message : 'The call failed'
-      return reply({ content: [{ type: 'text', text }], isError: true })
+      return reply({ content: [{ type: 'text', text }, ...told], isError: true })
     }
   }
   return { jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found' } }

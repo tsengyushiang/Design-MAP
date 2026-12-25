@@ -35,8 +35,8 @@ export function App() {
 
   // The project comes first: a narrow browser tab shows only the start of its title.
   const focus = route.area === 'system' ? t('areas.system') : state?.name
-  const { busy } = useActivity(state?.prompts ?? [])
-  useTabStatus(focus, busy)
+  const { busy, waiting } = useActivity(state?.prompts ?? [])
+  useTabStatus(focus, busy || waiting)
 
   // Once it is known which project is shown, the address says so.
   useEffect(() => {

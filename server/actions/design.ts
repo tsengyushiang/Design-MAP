@@ -1,11 +1,13 @@
 import { z } from 'zod'
 import { STEP_TYPES, TRIGGERS } from '../../shared/constants.ts'
+import { AppError } from '../lib/errors.ts'
 import { messages } from '../services/check.ts'
 import { deleteScreenComments, listComments, renameCommentScreen } from '../services/comments.ts'
 import * as map from '../services/map.ts'
 import * as screens from '../services/screens.ts'
 import { screenPath } from '../services/screens.ts'
-import { pagesLinking } from '../services/spec.ts'
+import { changedSince, snapshot } from '../services/snapshot.ts'
+import { pagesLinking, pagesNamed } from '../services/spec.ts'
 import { current } from '../services/workspace.ts'
 import { define, optional, text } from './define.ts'
 
@@ -42,12 +44,17 @@ export const designActions = {
     agent,
   ),
   rename_screen: define(
-    'Rename a screen; its links, steps and comments follow',
+    'Rename a screen; its links, steps and comments follow. Returns the files it changed and warnings: fix them',
     { name: text, to: text },
     ({ name, to }) => {
       if (name === to) return
-      screens.renameScreen(current(), name, to)
-      if (listComments(current()).length) renameCommentScreen(current(), name, to)
+      const root = current()
+      const before = snapshot(root)
+      screens.renameScreen(root, name, to)
+      if (listComments(root).length) renameCommentScreen(root, name, to)
+      screens.syncScreens(root, root)
+      screens.writeIndex(root)
+      return { screen: to, files: changedSince(before, root), warnings: messages(pagesNamed(root, name)) }
     },
     agent,
   ),
@@ -65,9 +72,21 @@ export const designActions = {
   set_start: define('Set the first screen', { name: text }, (a) => map.setStart(current(), a.name), agent),
 
   get_map: define(
-    'Screens and the steps of the usage guide, in order. broken marks a step that points at nothing',
-    {},
-    () => map.describeElements(current(), map.readMap(current())),
+    'Screens and the steps of the usage guide, in order. broken marks a step that points at nothing. In a large project pass screen or group to get only those, with the steps leading to them',
+    { screen: optional, group: optional },
+    ({ screen, group }) => {
+      const all = map.describeElements(current(), map.readMap(current()))
+      if (!screen && !group) return all
+      const screens = all.screens.filter(
+        (s) => (!screen || s.id === screen) && (!group || s.group === group || s.group?.startsWith(`${group}/`)),
+      )
+      if (!screens.length) throw new AppError('screenNotFound', {}, 404)
+      const ids = new Set(screens.map((s) => s.id))
+      const interactions = all.interactions.filter((i) => ids.has(i.from))
+      // The steps of other screens that lead here.
+      const incoming = all.interactions.filter((i) => i.type === 'navigate' && ids.has(i.to) && !ids.has(i.from))
+      return { start: all.start, screens, interactions, incoming }
+    },
     agent,
   ),
   add_interaction: define(

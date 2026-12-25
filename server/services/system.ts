@@ -14,7 +14,7 @@ import {
 import { dropHistory } from './snapshot.ts'
 import { projectFiles } from './templates.ts'
 import { migrateProject } from './migrate.ts'
-import { componentsOn, ensureReferences } from './pages.ts'
+import { componentsOn, ensureReferences, linkable } from './pages.ts'
 import { screenNames, screenPath, syncScreens, writeIndex } from './screens.ts'
 import { readTerminology, parseTerms, TERMINOLOGY_FILE } from './terminology.ts'
 import { readTokens } from './tokens.ts'
@@ -54,12 +54,14 @@ function keep(project: string, name: string) {
 }
 
 /** The components the screens of a project use. */
-export const used = (project: string) =>
-  new Set(
+export const used = (project: string) => {
+  const files = linkable(project)
+  return new Set(
     screenNames(project).flatMap((screen) =>
-      componentsOn(fs.readFileSync(path.join(project, screenPath(screen)), 'utf8'), project),
+      componentsOn(fs.readFileSync(path.join(project, screenPath(screen)), 'utf8'), files).map((c) => c.name),
     ),
   )
+}
 
 const componentOf = (file: string) => {
   const match = file === INDEX_FILE ? null : COMPONENT.exec(file)
@@ -122,10 +124,11 @@ export function updateProject(system: string, project: string) {
 
 /** Links what each demo page needs and numbers the components that changed. */
 export function normalizeSystem(system: string) {
+  const files = linkable(system)
   for (const name of componentNames(system)) {
     const file = path.join(system, componentFile(system, name, 'html'))
     const source = fs.readFileSync(file, 'utf8')
-    const next = ensureReferences(source, system, componentDir(system, name), name)
+    const next = ensureReferences(source, files, componentDir(system, name), name)
     if (next !== source) writeAtomic(file, next)
   }
   stampVersions(system)

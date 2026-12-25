@@ -5,7 +5,7 @@ import { listFiles, resolveInside, writeAtomic } from '../lib/files.ts'
 import { addIds, attr, bodyElements } from '../lib/html.ts'
 import { componentNames, syncCopies } from './components.ts'
 import { readMap, writeMap } from './map.ts'
-import { ensureReferences } from './pages.ts'
+import { ensureReferences, linkable } from './pages.ts'
 import { builtInTemplates, page } from './templates.ts'
 
 /** A screen is a feature: features/<name>/<name>.html, with its own CSS and JS. */
@@ -45,10 +45,12 @@ export function ensureIds(root: string) {
  */
 export function syncScreens(root: string, system: string, previous = new Map<string, string>()) {
   ensureIds(root)
+  const copies = componentNames(system).length > 0
+  const files = linkable(root)
   for (const name of screenNames(root)) {
     const source = fs.readFileSync(screenFile(root, name), 'utf8')
-    const synced = componentNames(system).length ? syncCopies(source, system, previous) : source
-    const next = ensureReferences(synced, root, `features/${name}`, name)
+    const synced = copies && source.includes('data-map-component') ? syncCopies(source, system, previous) : source
+    const next = ensureReferences(synced, files, `features/${name}`, name)
     if (next !== source) writeAtomic(screenFile(root, name), next)
   }
   ensureIds(root)

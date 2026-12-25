@@ -6,8 +6,8 @@ import { AppError } from '../lib/errors.ts'
 import { writeAtomic } from '../lib/files.ts'
 import { componentComments, listComments, withImplemented } from './comments.ts'
 import { listComponents } from './components.ts'
-import { dropHistory, revisionOf } from './snapshot.ts'
-import { specFiles } from './spec.ts'
+import { dropHistory, pageRevisions, revisionOf, snapshot } from './snapshot.ts'
+import { screensInSpec, specFiles } from './spec.ts'
 import { checkScreen, systemRules } from './compliance.ts'
 import { isSeeded, seedSystem } from './seed.ts'
 import { migrateProject, migrateSystem } from './migrate.ts'
@@ -17,7 +17,7 @@ import { assertProject, isProject, projectRoot } from './project.ts'
 import { hiddenElements, screenNames, screenPath, syncScreens, writeIndex } from './screens.ts'
 import { parseTerms, readTerminology } from './terminology.ts'
 import { readTokens } from './tokens.ts'
-import { lastFailureTime, listPrompts } from './prompts.ts'
+import { lastChanged, lastFailure, listPrompts, renamesIn } from './prompts.ts'
 
 /** The project that is open. One at a time, shared by the app and agents. */
 let root: string | null = null
@@ -189,6 +189,9 @@ function orEmpty<T>(read: () => T[]): T[] {
   }
 }
 
+/** Records the state holds with their calls. */
+const RECENT = 10
+
 /** The design system is there whether or not a project is open. */
 function systemState() {
   const root = active()
@@ -224,13 +227,23 @@ export function getState(): State {
       hidden: {},
       comments: [],
       revision: '',
+      pageRevisions: {},
       spec: [],
       prompts: [],
+      changed: {},
+      specOf: {},
+      planned: [],
+      renames: [],
       failedAt: '',
+      failure: null,
       ...none,
     }
     return { ...base, name: '', map, ...empty }
   }
+  const files = snapshot(root)
+  const spec = specFiles(root)
+  const records = listPrompts(root)
+  const pages = [...screenNames(root).map(screenPath), ...spec.map((s) => s.file)]
   return {
     ...base,
     name: path.basename(root),
@@ -247,9 +260,15 @@ export function getState(): State {
       return listComponents(root!, root).map((c) => ({ ...c, from: own.has(c.name) ? 'project' : 'system' }) as const)
     }),
     projectComponentComments: componentComments(root),
-    revision: revisionOf(root),
-    spec: specFiles(root),
-    prompts: listPrompts(root).slice(-100),
-    failedAt: lastFailureTime(root),
+    revision: revisionOf(root, files),
+    pageRevisions: pageRevisions(files, pages),
+    spec,
+    // The calls are most of it, and only those of the latest are looked at: the history asks for all.
+    changed: lastChanged(records),
+    ...screensInSpec(root),
+    renames: renamesIn(records),
+    prompts: records.slice(-100).map((record, i, all) => (i < all.length - RECENT ? { ...record, calls: [] } : record)),
+    failedAt: lastFailure(root)?.time ?? '',
+    failure: lastFailure(root) ?? null,
   }
 }

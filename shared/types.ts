@@ -20,6 +20,8 @@ export interface Term {
 export interface Screen {
   id: string
   file: string
+  /** The <title> of its page, or else its id. */
+  title: string
   /** Where the list of screens puts it, folders separated by "/". */
   group?: string
 }
@@ -65,6 +67,10 @@ export interface Interaction {
   /** What the element is, for people. Not stored. */
   elementTag?: string
   elementText?: string
+  /** The title of the screen a step leads to. */
+  toTitle?: string
+  /** The heading, or else the first words, of the repeated item the step is in. */
+  itemText?: string
   /** Points at something that is not there. Not stored. */
   broken?: boolean
 }
@@ -161,8 +167,18 @@ export interface State {
   /** Differ whenever a file of the project, or of the design system, does. */
   revision: string
   systemRevision: string
+  /** Page file to a value that differs only when what that page is shown with does. */
+  pageRevisions: Record<string, string>
+  /** Screen name to the page of the specification about it, and the screens still to be made. */
+  specOf: Record<string, string>
+  planned: { id: string; title: string }[]
+  /** File to when an agent last changed it, from all messages: the state holds the calls of few. */
+  changed: Record<string, string>
+  renames: Rename[]
   /** When a call for the open project last failed, or an empty string. */
   failedAt: string
+  /** That call, or null. */
+  failure: Failure | null
   dataDir: string | null
   projects: string[]
   path: string | null
@@ -210,7 +226,16 @@ export interface ToolCall {
   target?: string
   /** What the target is, in words, where its ID says nothing. */
   label?: string
+  /** The new name, when the call renamed the target. */
+  to?: string
   files?: string[]
+}
+
+/** A screen an agent gave another name. */
+export interface Rename {
+  from: string
+  to: string
+  time: string
 }
 
 /** A tool call as the charts count it. */

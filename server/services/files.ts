@@ -5,7 +5,7 @@ import { AppError } from '../lib/errors.ts'
 import { resolveInside, writeAtomic } from '../lib/files.ts'
 import { carryIds } from '../lib/html.ts'
 import type { Problem } from '../../shared/types.ts'
-import { broken, checkProject, fileProblems, messages, references, removedKeys } from './check.ts'
+import { broken, checkProject, fileProblems, holding, messages, references, removedKeys } from './check.ts'
 import { componentNames, writeComponent } from './components.ts'
 import { assertFollowsSystem } from './compliance.ts'
 import { deleteScreenComments } from './comments.ts'
@@ -32,13 +32,6 @@ function place(root: string, file: string) {
 
 const readIfThere = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '')
 
-/** The references that hold now, to tell afterwards which of them a write broke. */
-function holding(root: string) {
-  const all = references(root)
-  const lost = new Set(broken(root, all).map((p) => JSON.stringify(p)))
-  return all.filter((r) => broken(root, [r]).every((p) => !lost.has(JSON.stringify(p))))
-}
-
 export function updateFile(file: string, content: string) {
   const root = current()
   const { target, relative } = place(root, file)
@@ -53,7 +46,7 @@ export function updateFile(file: string, content: string) {
   // The specification is prose about the screens, not one of them.
   if (isPage && !isSpecFile(relative)) assertFollowsSystem(root, content)
   const before = readIfThere(target)
-  const refs = holding(root)
+  const refs = holding(root, references(root))
   writeAtomic(target, isPage && before ? carryIds(before, content) : content)
   syncScreens(root, root)
   writeIndex(root)
@@ -69,6 +62,38 @@ export function updateFile(file: string, content: string) {
     problems.push(...parseMap(content).problems, ...[...stepProblems(root).values()].flat())
   }
   return { warnings: messages(problems) }
+}
+
+export interface Edit {
+  old: string
+  new: string
+}
+
+/** Replaces parts of a file, all or nothing, and then is a write like any other. */
+export function editFile(file: string, edits: Edit[]) {
+  const root = current()
+  const { target, relative } = place(root, file)
+  const base = relative === BASE_FILE
+  if (!base && isSystemFile(relative)) throw new AppError('systemFile', { file })
+  if (!TEXT_FILE.test(relative)) throw new AppError('textFileOnly')
+  // Base styles are written to the design system, so that is the file that is edited.
+  const source = base ? path.join(config.systemDir, BASE_FILE) : target
+  if (!fs.existsSync(source) || !fs.statSync(source).isFile()) throw new AppError('noFile', { file }, 404)
+  let content = fs.readFileSync(source, 'utf8')
+  const windows = content.includes('\r\n')
+  edits.forEach((edit, i) => {
+    let { old, new: next } = edit
+    // Agents write plain line ends, whatever the file uses.
+    if (windows && !content.includes(old)) {
+      old = old.replace(/\r?\n/g, '\r\n')
+      next = next.replace(/\r?\n/g, '\r\n')
+    }
+    const at = content.indexOf(old)
+    if (at < 0) throw new AppError('editNotFound', { n: i + 1, file })
+    if (content.indexOf(old, at + 1) >= 0) throw new AppError('editNotOnce', { n: i + 1, file })
+    content = content.slice(0, at) + next + content.slice(at + old.length)
+  })
+  return updateFile(file, content)
 }
 
 export function deleteFile(file: string) {

@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import type { Interaction, ToolCall } from '../../../shared/types.ts'
-import { useStepText } from './StepList.tsx'
+import { useStepText } from './stepText.ts'
 
 /** A tool call in words. A step is named by what it asks to be done, never by its ID. */
 export function useCallText(steps: Interaction[]) {

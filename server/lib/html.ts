@@ -19,13 +19,42 @@ export function descendants(el: Element): Element[] {
 
 /** Every element of a document, style sheets, scripts and template contents included. */
 export function allElements(source: string): Element[] {
+  return [...allOf(source)]
+}
+
+/**
+ * The same pages are parsed again and again, so what a source gave is kept. The trees are shared:
+ * they are only read, changes are made to the source (see Edit).
+ */
+const KEPT = 6_000_000
+function remembered<T>(make: (source: string) => T) {
+  const made = new Map<string, T>()
+  let size = 0
+  return (source: string): T => {
+    let found = made.get(source)
+    if (found !== undefined) made.delete(source)
+    else {
+      found = make(source)
+      size += source.length
+    }
+    made.set(source, found)
+    for (const old of made.keys()) {
+      if (size <= KEPT) break
+      made.delete(old)
+      size -= old.length
+    }
+    return found
+  }
+}
+
+const allOf = remembered((source): Element[] => {
   const walk = (node: Tree.ParentNode): Element[] =>
     node.childNodes.flatMap((n) => {
       if (!('tagName' in n)) return []
       return [n, ...walk(n), ...('content' in n ? walk(n.content) : [])]
     })
   return walk(parse(source, { sourceCodeLocationInfo: true }))
-}
+})
 
 const SHOWN_ATTRIBUTES = ['alt', 'aria-label', 'placeholder', 'title']
 
@@ -40,11 +69,15 @@ export function visibleTexts(source: string): string[] {
 
 /** The elements of the body that exist in the source text. */
 export function bodyElements(source: string): Element[] {
+  return [...bodyOf(source)]
+}
+
+const bodyOf = remembered((source): Element[] => {
   const document = parse(source, { sourceCodeLocationInfo: true })
   const html = childElements(document).find((e) => e.tagName === 'html')
   const body = html && childElements(html).find((e) => e.tagName === 'body')
   return body ? descendants(body).filter((e) => e.sourceCodeLocation?.startTag) : []
-}
+})
 
 export function fragmentRoot(source: string): Element {
   const roots = childElements(parseFragment(source, { sourceCodeLocationInfo: true }))

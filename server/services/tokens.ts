@@ -16,7 +16,7 @@ import { listFiles, resolveInside, writeAtomic } from '../lib/files.ts'
  *   fonts:
  *     My Font: ../assets/fonts/my-font.woff2
  */
-const YAML_FILE = 'styles/tokens.yaml'
+export const YAML_FILE = 'styles/tokens.yaml'
 const CSS_FILE = 'styles/tokens.css'
 const GROUPS = ['color', 'font-family', 'font-size', 'font-weight', 'line-height', 'space', 'radius', 'shadow']
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/

@@ -85,7 +85,7 @@ export const systemActions = {
     agent,
   ),
   insert_component: define(
-    'Put a copy of a component on a screen, with its CSS and JS. words replaces its placeholder text: {"title": "…"} for the parts marked data-map-prop, or {"text": "…"} for a component that is one element. Returns the id the copy got (what opens it must use it) and the elements added with their keys. Keys are unique within a copy: copies share them, do not rename them; name an element by elementId',
+    'Put a copy of a component on a screen, with its CSS and JS. words replaces its placeholder content: {"title": "…"} for the parts marked data-map-prop, or {"text": "…"} for a component that is one element. A value may be HTML; buttons it replaces must be kept in it (such as data-close). Returns the id the copy got (what opens it must use it) and the elements added with their keys. Keys are unique within a copy: copies share them, do not rename them; name an element by elementId',
     { name: text, screen: text, variant: optional, words: z.record(z.string(), z.string()).optional() },
     (a) => library.insertComponent(a.name, a.screen, a.variant, a.words),
     agent,

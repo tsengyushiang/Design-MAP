@@ -23,7 +23,7 @@ V1 to V3 are built, and MAP runs on Docker Desktop Kubernetes.
 - Open a project folder; its files are edited in place. In the Kubernetes deployment projects are
   folders in the data volume, chosen by name. Run without it (`npm start`), a full folder path.
 - Editor: preview only, no code view.
-- Reload button and automatic reload on file change.
+- Reload button and automatic reload when the page shown changes.
 
 ### Element IDs
 - The server adds `data-map-id` to every element of a page that lacks it; agents never invent one.
@@ -78,7 +78,7 @@ Change: 點 [1 新增] 時在 [2 列表] 下面加一個表格
 [2 列表] is data-map-id="el-22b1" in features/users/users.html
 
 Rules:
-- Pass this whole message as "prompt" in every tool call.
+- This whole message is the "prompt": send it with your first tool call, then pass the "turn" that call returns.
 - Change only what is listed.
 - Interactions are real JavaScript in the feature or component. Pages must still work when double-clicked.
 - Keep data-map-id and data-map-key. Give new interactive elements a data-map-key, and repeated items a data-map-item.

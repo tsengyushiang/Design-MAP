@@ -4,7 +4,7 @@ import { viewed } from '../features/shell/address.ts'
 import { featurePath } from '../features/shell/screenLink.ts'
 
 export interface PreviewMessage {
-  type: 'ready' | 'select' | 'key' | 'frozen' | 'located'
+  type: 'ready' | 'select' | 'key' | 'frozen' | 'located' | 'scrolled'
   /** The screen the page now shows: links inside it lead to others. */
   screen: string
   /** The file of the page it now shows. */
@@ -20,8 +20,6 @@ export interface PreviewMessage {
   state: string
   /** Markers whose element is not on screen. */
   missing: string[]
-  /** Steps whose element cannot be seen on the screen as it is. */
-  unseen: string[]
   /** Clicks since the page loaded. */
   trail: Locator[]
   items: { kind: string; variant: string; style: string; id: string; text: string }[]
@@ -30,7 +28,10 @@ export interface PreviewMessage {
 interface Props {
   /** The page to show, inside the project or the design system. */
   path: string
+  /** The page is loaded again when this changes, and stays where it was scrolled to. */
   revision: number
+  /** Loaded again from the start when this changes. */
+  reload?: number
   /** The design system's own pages instead of the project's. */
   version?: 'system'
   query?: string
@@ -52,6 +53,7 @@ function Frame({ start, ...props }: ComponentPropsWithRef<'iframe'> & { start: (
 export function Preview({
   path,
   revision,
+  reload = 0,
   version,
   query = '',
   width = '100%',
@@ -66,6 +68,16 @@ export function Preview({
   // The page in the frame, which a link in it may have changed.
   const showing = useRef(path)
   const [asked, setAsked] = useState(0)
+  // Where the page in the frame is scrolled to, and where the next one is to be.
+  const scroll = useRef<{ page: string; places: object }>({ page: path, places: {} })
+  const restore = useRef<object | null>(null)
+  const loaded = useRef(revision)
+
+  useEffect(() => {
+    if (revision === loaded.current) return
+    loaded.current = revision
+    if (scroll.current.page === showing.current) restore.current = scroll.current.places
+  }, [revision])
 
   useEffect(() => {
     if (path === showing.current) return
@@ -80,11 +92,20 @@ export function Preview({
   useEffect(() => {
     const listen = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow || !event.data?.map) return
+      if (event.data.type === 'scrolled') {
+        scroll.current = { page: showing.current, places: event.data.places }
+        return
+      }
       if (event.data.type === 'ready') {
         ready.current = true
         if (event.data.screen) showing.current = featurePath(event.data.screen)
         else if (event.data.page?.startsWith('spec/')) showing.current = event.data.page
         apply()
+        const places = restore.current
+        restore.current = null
+        scroll.current = { page: showing.current, places: places ?? {} }
+        // After the marks, which may scroll to what they frame.
+        if (places) frame.current?.contentWindow?.postMessage({ map: true, scrollTo: places }, '*')
       }
       latest.current.onMessage?.(event.data)
     }
@@ -100,7 +121,7 @@ export function Preview({
   return (
     <Frame
       // Loaded again only when asked to: a link followed inside keeps the page it led to.
-      key={`${prefix}|${query}|${revision}|${asked}`}
+      key={`${prefix}|${query}|${revision}|${reload}|${asked}`}
       ref={frame}
       title={title}
       sandbox="allow-scripts allow-forms allow-modals"

@@ -1,41 +1,63 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Comment, Interaction } from '../../../shared/types.ts'
+import type { Comment } from '../../../shared/types.ts'
 import type { PageProps } from '../../api/types.ts'
 import { useFeedback } from '../../components/feedback.ts'
 import type { PreviewMessage } from '../../components/Preview.tsx'
+import { usePageRevision } from '../../components/usePageRevision.ts'
+import { nameScreen, screenInAddress } from '../shell/address.ts'
 import { featurePath } from '../shell/screenLink.ts'
 import { Activity } from './Activity.tsx'
 import { Composer } from './Composer.tsx'
 import { FirstHint } from './FirstHint.tsx'
 import { HandOff } from './HandOff.tsx'
+import { renamed } from './renamed.ts'
 import { ScreenList } from './ScreenList.tsx'
 import { Stage } from './Stage.tsx'
-import { StepList, useStepText } from './StepList.tsx'
+import { useStepMarks } from './stepText.ts'
 import { useMarking } from './useMarking.ts'
 import { Violations } from './Violations.tsx'
 
-export function ScreensPage({ state, act, revision }: PageProps) {
+/** Per project, the screen looked at last. */
+const lastViewed = new Map<string | null, string>()
+
+export function ScreensPage({ state, act }: PageProps) {
   const { t } = useTranslation()
   const { notify } = useFeedback()
-  const words = useStepText()
-  const [screen, setScreen] = useState('')
+  const marks = useStepMarks()
+  const [screen, setScreen] = useState(() => screenInAddress() || (lastViewed.get(state.path) ?? ''))
   const [reveal, setReveal] = useState(false)
-  const [step, setStep] = useState('')
-  const [unseen, setUnseen] = useState<string[]>([])
   /** Frames everything on the screen that has a step. */
   const [marked, setMarked] = useState(false)
-  /** The step the comment being written is about. */
-  const [about, setAbout] = useState('')
   const [missing, setMissing] = useState<string[]>([])
   const { map } = state
+  // A screen that was renamed while looked at is still the one to show.
+  const gone = !!screen && !map.screens.some((s) => s.id === screen)
+  const wanted = gone ? renamed(state.renames, screen) : screen
   const active =
-    map.screens.find((s) => s.id === screen) ?? map.screens.find((s) => s.id === map.start) ?? map.screens[0]
+    map.screens.find((s) => s.id === wanted) ?? map.screens.find((s) => s.id === map.start) ?? map.screens[0]
+  // Kept by name from the start, so that a rename of the first screen shown is followed too.
+  if (active && screen !== active.id) setScreen(active.id)
+  useEffect(() => {
+    const follow = () => {
+      const named = screenInAddress()
+      if (named) setScreen(named)
+    }
+    addEventListener('hashchange', follow)
+    return () => removeEventListener('hashchange', follow)
+  }, [])
+  const shown = active?.id
+  // Kept for coming back from another tab, and in the address for loading again.
+  useEffect(() => {
+    if (!shown) return
+    lastViewed.set(state.path, shown)
+    nameScreen(shown)
+  })
+  const revision = usePageRevision(active ? featurePath(active.id) : '', state.pageRevisions)
   const marking = useMarking({
     draftKey: `${state.path}\0comment`,
     place: active?.id ?? '',
     revision,
-    onPick: () => setAbout(''),
   })
   if (!active) return null
   const commentsOn = (name: string) => state.comments.filter((c) => c.screen === name)
@@ -52,78 +74,33 @@ export function ScreensPage({ state, act, revision }: PageProps) {
   const onMessage = (message: PreviewMessage) => {
     marking.onMessage(message)
     if (message.type === 'ready' && message.screen) go(message.screen)
-    if (message.type === 'located') {
-      setMissing(message.missing)
-      setUnseen(message.unseen)
-    }
+    if (message.type === 'located') setMissing(message.missing)
   }
 
   const addComment = async () => {
-    const input = { ...marking.input(), step: about || undefined }
-    if ((await act('add_comment', input)) === undefined) return
+    if ((await act('add_comment', marking.input())) === undefined) return
     marking.done()
-    setAbout('')
     notify(t('notice.commentAdded'))
   }
 
   const showComment = (c: Comment) => {
     setScreen(c.screen)
-    setStep(c.step ?? '')
     marking.show(c, c.screen)
   }
 
-  const selectStep = (next: Interaction) => {
-    if (marking.held) marking.release()
-    go(next.from)
-    setStep(next.id)
-  }
-
-  const aboutStep = map.interactions.find((i) => i.id === about)
-  const current = map.interactions.find((i) => i.id === step && i.from === active.id)
-  const perStep = new Map(
-    map.interactions.map((i) => [i.id, state.comments.filter((c) => c.step === i.id && !c.implemented).length]),
-  )
-
   return (
     <main className="screens">
-      <ScreenList
-        state={state}
-        active={active.id}
-        onOpen={(name) => {
-          setStep('')
-          go(name)
-        }}
-      >
-        <StepList
-          steps={map.interactions}
-          screen={active.id}
-          selected={step}
-          unseen={unseen}
-          comments={perStep}
-          onSelect={selectStep}
-          onComment={(next) => {
-            selectStep(next)
-            marking.setSelected(null)
-            setAbout(next.id)
-            marking.focusBox()
-          }}
-        />
-      </ScreenList>
+      <ScreenList state={state} active={active.id} onOpen={go} />
       <Stage
         {...marking.stage}
         path={featurePath(active.id)}
-        revision={revision + marking.reload}
+        revision={revision}
+        reload={marking.reload}
         config={{
           ...marking.config(commentsOn(active.id)),
           reveal,
           actions: marked,
-          // Asked about so that steps not on the screen yet are marked before one is chosen.
-          steps: map.interactions
-            .filter((i) => i.from === active.id)
-            .map((i) => ({ id: i.id, at: { id: i.element, item: i.item, key: i.key, selector: i.selector } })),
-          // Framed on the screen, with what should happen beside it.
-          step: current && { id: current.element, item: current.item, key: current.key, selector: current.selector },
-          note: current && [words(current).expected, current.notes].filter(Boolean).join('\n'),
+          steps: marks(map.interactions, active.id),
         }}
         stepCount={map.interactions.filter((i) => i.from === active.id).length}
         marked={marked}
@@ -150,11 +127,7 @@ export function ScreensPage({ state, act, revision }: PageProps) {
           <Composer
             {...marking.composer}
             selected={marking.selected}
-            step={aboutStep && words(aboutStep).action}
-            onClear={() => {
-              marking.setSelected(null)
-              setAbout('')
-            }}
+            onClear={() => marking.setSelected(null)}
             onSubmit={() => void addComment()}
           />
         </div>

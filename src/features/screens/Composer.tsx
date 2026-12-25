@@ -10,8 +10,6 @@ interface Props {
   onWriting: (writing: Writing) => void
   /** What the comment is about. Without it, the whole screen. */
   selected: Selection | null
-  /** What the step it is about asks to be done, if it is about one. */
-  step?: string
   /** It is a variant of a component that is shown, not a screen. */
   component?: boolean
   /** There is none to comment on yet: the request is for one to be made. */
@@ -30,7 +28,7 @@ interface Props {
 
 /** The one box comments are written in. */
 export function Composer(props: Props) {
-  const { writing, onWriting, selected, step, onClear, onCursor, onHover, caret, onSubmit } = props
+  const { writing, onWriting, selected, onClear, onCursor, onHover, caret, onSubmit } = props
   const { t } = useTranslation()
   const box = useRef<HTMLTextAreaElement>(null)
 
@@ -48,14 +46,7 @@ export function Composer(props: Props) {
         onSubmit()
       }}
     >
-      {step ? (
-        <p className="row">
-          <b>{t('guide.about', { action: step })}</b>
-          <button type="button" className="ghost" aria-label={t('screens.clear')} onClick={onClear}>
-            ✕
-          </button>
-        </p>
-      ) : selected ? (
+      {selected ? (
         <p className="row">
           <span>
             {selected.tag && <b>{t(`element.${elementKind(selected.tag)}`)} </b>}

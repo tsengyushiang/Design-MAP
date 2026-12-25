@@ -114,6 +114,8 @@ const bridge = () => {
     const anchor = byId(at.id)
     if (!anchor || (!at.item && !at.key && !at.selector)) return anchor
     let scope = anchor
+    // An element that is itself in the item, as one button of a repeated row.
+    if (at.item && !at.key && !at.selector && anchor.closest(`[data-map-item=${quoted(at.item)}]`)) return anchor
     if (at.item) {
       const row = anchor.querySelector<HTMLElement>(`[data-map-item=${quoted(at.item)}]`)
       if (!row) return null
@@ -290,19 +292,44 @@ const bridge = () => {
 
   let told = ''
   let scrolled = ''
+  /** What is said of each marked element, shown while it is pointed at. */
+  const tips = new Map<Element, string[]>()
+  let over: Element | null = null
+  const tip = () => {
+    document.querySelectorAll('.map-note').forEach((n) => n.remove())
+    const el = chain(over).find((node) => tips.has(node))
+    const place = el?.getBoundingClientRect()
+    if (!place) return
+    const note = document.createElement('div')
+    note.className = 'map-note'
+    note.textContent = tips.get(el!)!.join('\n')
+    // Outside the body, which is watched for changes.
+    document.documentElement.append(note)
+    const below = place.bottom + 10
+    const top = below + note.offsetHeight > innerHeight ? place.top - note.offsetHeight - 10 : below
+    note.style.top = `${Math.max(0, top) + scrollY}px`
+    note.style.left = `${Math.max(8, Math.min(place.left, innerWidth - 268)) + scrollX}px`
+  }
+  addEventListener(
+    'mouseover',
+    (event) => {
+      over = event.isTrusted ? (event.target as Element) : over
+      tip()
+    },
+    true,
+  )
+  // Gone from the page altogether.
+  document.addEventListener('mouseleave', () => {
+    over = null
+    tip()
+  })
+
   const observer = new MutationObserver(() => requestAnimationFrame(() => paint()))
   /** Marks what the app wants marked. Again whenever the page changes. */
   const paint = () => {
     if (!document.body) return
     observer.disconnect()
-    const names = [
-      'data-map-selected',
-      'data-map-changed',
-      'data-map-picked',
-      'data-map-step',
-      'data-map-state',
-      'data-map-action',
-    ]
+    const names = ['data-map-selected', 'data-map-changed', 'data-map-picked', 'data-map-state', 'data-map-action']
     for (const name of names) document.querySelectorAll(`[${name}]`).forEach((el) => el.removeAttribute(name))
     for (const el of document.querySelectorAll('[data-map-hidden]')) {
       el.removeAttribute('data-map-hidden')
@@ -318,34 +345,21 @@ const bridge = () => {
       const state = config.state as string | undefined
       if (state && state !== 'default') selected.setAttribute('data-map-state', state)
     }
-    if (config.actions) {
-      for (const { at } of (config.steps as { at: At }[]) ?? []) find(at)?.setAttribute('data-map-action', '')
+    tips.clear()
+    for (const { at, tip: text } of config.actions ? ((config.steps as { at: At; tip: string }[]) ?? []) : []) {
+      const el = find(at)
+      if (!el) continue
+      el.setAttribute('data-map-action', '')
+      tips.set(el, [...(tips.get(el) ?? []), text])
     }
-    const step = config.step ? find(config.step as At) : null
-    step?.setAttribute('data-map-step', '')
-    document.querySelectorAll('.map-note').forEach((n) => n.remove())
-    const place = step?.getBoundingClientRect()
-    if (place && (place.width || place.height) && config.note) {
-      const note = document.createElement('div')
-      note.className = 'map-note'
-      note.textContent = config.note as string
-      note.style.top = `${place.bottom + scrollY + 10}px`
-      note.style.left = `${Math.max(8, Math.min(place.left + scrollX, innerWidth - 268))}px`
-      document.body.append(note)
-    }
-    const aim = selected ?? step
-    const wanted = JSON.stringify([config.scroll && config.selected, config.step])
-    if (aim && wanted !== scrolled) {
+    tip()
+    const wanted = JSON.stringify(config.scroll && config.selected)
+    if (selected && wanted !== scrolled) {
       scrolled = wanted
-      aim.scrollIntoView({ block: 'nearest' })
+      selected.scrollIntoView({ block: 'nearest' })
     }
     const missing = badges((config.markers as { at: At; label: string }[]) ?? [])
-    // A step whose element cannot be seen yet is reached by the steps before it.
-    const unseen = ((config.steps as { id: string; at: At }[]) ?? []).flatMap(({ id, at }) => {
-      const box = find(at)?.getBoundingClientRect()
-      return box && (box.width || box.height) ? [] : [id]
-    })
-    const report = JSON.stringify({ missing, unseen })
+    const report = JSON.stringify({ missing })
     if (report !== told) {
       told = report
       send({ type: 'located', ...JSON.parse(report) })
@@ -355,8 +369,37 @@ const bridge = () => {
   addEventListener('resize', () => paint())
   addEventListener('load', () => paint())
 
+  // Told to the app, which puts the page back there when it loads it again after a change. The
+  // document is '', an element that scrolls on its own goes by its ID.
+  type Places = Record<string, [number, number]>
+  const places: Places = {}
+  addEventListener(
+    'scroll',
+    (event) => {
+      const target = event.target
+      const id = target instanceof Element ? target.getAttribute('data-map-id') : ''
+      if (target instanceof Element && !id) return
+      places[id!] = target instanceof Element ? [target.scrollLeft, target.scrollTop] : [scrollX, scrollY]
+      send({ type: 'scrolled', places })
+    },
+    true,
+  )
+  const scrollBack = (to: Places) => {
+    for (const [id, [left, top]] of Object.entries(to)) {
+      const target = id ? byId(id) : window
+      target?.scrollTo({ left, top, behavior: 'instant' })
+    }
+  }
+
   addEventListener('message', (event) => {
     if (event.source !== parent || !event.data?.map) return
+    const back = event.data.scrollTo as Places | undefined
+    if (back) {
+      scrollBack(back)
+      // Again once everything is there: the page may not be tall enough yet.
+      if (document.readyState !== 'complete') addEventListener('load', () => scrollBack(back))
+      return
+    }
     config = event.data
     mode = (config.mode as string) ?? mode
     if (mode !== 'comment' && !frozen) frame(null)
@@ -393,7 +436,6 @@ const STYLE = `
 [data-map-picked] { outline: 3px solid #2563eb !important; outline-offset: 2px; }
 [data-map-selected] { outline: 2px solid #7c3aed !important; outline-offset: 2px; }
 [data-map-action] { outline: 2px dashed #ea580c !important; outline-offset: 2px; }
-[data-map-step] { outline: 3px solid #ea580c !important; outline-offset: 3px; }
 [data-map-changed] { outline: 2px dashed #d97706 !important; outline-offset: 2px; }
 .map-note { position: absolute; z-index: 2147483646; max-width: 260px; padding: 6px 10px; border-radius: 8px; background: #7c2d12; color: #fff; font: 13px/1.5 system-ui, sans-serif; white-space: pre-wrap; pointer-events: none; }
 .map-marker { position: absolute; z-index: 2147483647; min-width: 20px; padding: 0 4px; border-radius: 10px;

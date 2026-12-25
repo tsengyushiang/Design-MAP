@@ -4,7 +4,8 @@ import { config } from '../config.ts'
 import { AppError } from '../lib/errors.ts'
 import { writeAtomic } from '../lib/files.ts'
 import type { Problem } from '../../shared/types.ts'
-import { broken, componentProblems, messages, references, templateKeys } from './check.ts'
+import { broken, componentProblems, holding, messages, references, templateKeys } from './check.ts'
+import { assertFollowsSystem } from './compliance.ts'
 import { deleteComment, listComments } from './comments.ts'
 import {
   addKeys,
@@ -14,6 +15,7 @@ import {
   componentNames,
   copiesIn,
   insertCopy,
+  isMarkup,
   listComponents,
   parsePage,
   readPart,
@@ -110,7 +112,7 @@ export function updateComponent(name: string, parts: Parts) {
     const root = current()
     // What steps and comments on the screens point at now, to tell which of it the change removes.
     const all = references(root)
-    const held = all.filter((r) => !broken(root, [r]).length)
+    const held = holding(root, all)
     const previous = new Map([[name, readPart(root, name, 'html')]])
     const problems = rewrite(root, name, parts, (change) => {
       change(root)
@@ -135,6 +137,8 @@ export function updateComponent(name: string, parts: Parts) {
 export function insertComponent(name: string, screen: string, variant?: string, words?: Record<string, string>) {
   const root = current()
   if (!componentNames(root).includes(name)) throw new AppError('componentNotFound', {}, 404)
+  // HTML among the words follows the same rules as a screen.
+  for (const word of Object.values(words ?? {}).filter(isMarkup)) assertFollowsSystem(root, word)
   const known = new Set(allElements(readScreen(root, screen)).flatMap((el) => attr(el, 'data-map-id') ?? []))
   const copy = insertCopy(readScreen(root, screen), root, name, variant, words)
   writeAtomic(screenFile(root, screen), copy.page)

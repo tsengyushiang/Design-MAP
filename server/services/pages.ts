@@ -11,27 +11,44 @@ const STYLES = ['styles/tokens.css', 'styles/base.css']
 
 const resolve = (folder: string, reference: string) => path.posix.join(folder, reference.split(/[?#]/)[0])
 
+/** What linking needs to know of the files of a project, read once for all of its pages. */
+export function linkable(project: string) {
+  const known = new Map<string, boolean>()
+  const has = (file: string) => {
+    let found = known.get(file)
+    if (found === undefined) known.set(file, (found = fs.existsSync(path.join(project, file))))
+    return found
+  }
+  const components = componentNames(project).map((name) => ({
+    name,
+    classes: ownedClasses(readPart(project, name, 'css')),
+    css: componentFile(project, name, 'css'),
+    js: componentFile(project, name, 'js'),
+  }))
+  return { has, components }
+}
+
+export type Linkable = ReturnType<typeof linkable>
+
 /** The components a page uses: as a marked copy, or by writing a class that is theirs. */
-export function componentsOn(source: string, project: string): string[] {
+export function componentsOn(source: string, { components }: Linkable) {
   const elements = bodyElements(source)
   const written = new Set(elements.flatMap(classes))
   const copies = new Set(elements.flatMap((el) => attr(el, 'data-map-component') ?? []))
-  return componentNames(project).filter(
-    (c) => copies.has(c) || ownedClasses(readPart(project, c, 'css')).some((x) => written.has(x)),
-  )
+  return components.filter((c) => copies.has(c.name) || c.classes.some((x) => written.has(x)))
 }
 
 /**
  * Adds the links a page is missing: the tokens, the base styles, the CSS and JS of the
  * components it uses, and its own. Drops links to shared files that are gone.
  */
-export function ensureReferences(source: string, project: string, folder: string, name: string): string {
-  const wanted = componentsOn(source, project)
-  const has = (file: string) => fs.existsSync(path.join(project, file))
+export function ensureReferences(source: string, files: Linkable, folder: string, name: string): string {
+  const wanted = componentsOn(source, files)
+  const { has } = files
   const ownCss = `${folder}/${name}.css`
   const ownJs = `${folder}/${name}.js`
-  const css = [...STYLES, ...wanted.map((c) => componentFile(project, c, 'css'))].filter((f) => f !== ownCss && has(f))
-  const js = wanted.map((c) => componentFile(project, c, 'js')).filter((f) => f !== ownJs && has(f))
+  const css = [...STYLES, ...wanted.map((c) => c.css)].filter((f) => f !== ownCss && has(f))
+  const js = wanted.map((c) => c.js).filter((f) => f !== ownJs && has(f))
 
   const all = allElements(source).filter((el) => el.sourceCodeLocation)
   const links = all.filter((el) => el.tagName === 'link' && /\bstylesheet\b/i.test(attr(el, 'rel') ?? ''))

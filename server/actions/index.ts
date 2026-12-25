@@ -4,7 +4,9 @@ import { readMap } from '../services/map.ts'
 import { AppError } from '../lib/errors.ts'
 import { isProject, projectRoot } from '../services/project.ts'
 import { recordCall, recordFailure } from '../services/prompts.ts'
+import { guarded } from '../services/seen.ts'
 import { changedSince, snapshot } from '../services/snapshot.ts'
+import { withMessage } from '../services/turns.ts'
 import { current, inProject, isOpen, notify, sync } from '../services/workspace.ts'
 import { contextActions } from './context.ts'
 import { define, type Action } from './define.ts'
@@ -58,15 +60,24 @@ function runForAgent(name: string, args: unknown, parsed: object, run: () => unk
     const step = (id: unknown) =>
       isOpen() && name.endsWith('_interaction') ? readMap(current()).interactions.find((i) => i.id === id) : undefined
     const removed = step(said.id)
-    const result = run()
+    const takeIn = () => void (isOpen() && !READS.test(name) && sync())
+    let result: unknown
     if (isOpen()) {
-      if (!READS.test(name)) sync()
+      const message = JSON.stringify([prompt, replyingTo.trim()])
+      result = guarded(message, current(), name, said, run, takeIn)
+    } else {
+      result = run()
+      takeIn()
+    }
+    if (isOpen()) {
       const root = current()
       const about = removed ?? step((result as { interaction?: { id: string } } | undefined)?.interaction?.id)
       const target = ['file', 'screen', 'name', 'element', 'id'].map((k) => said[k]).find((v) => typeof v === 'string')
+      // Both names, so that the app can follow what a person is looking at.
+      const to = name === 'rename_screen' ? (said.to as string) : undefined
       const what = about
         ? { target: about.id, label: `${about.from}：${about.description || about.elementText || about.trigger}` }
-        : { target: target as string | undefined }
+        : { target: target as string | undefined, ...(to && { to, label: `${target as string} → ${to}` }) }
       recordCall(root, { prompt, replyingTo: replyingTo.trim() }, name, what, changedSince(before, root))
     }
     return result
@@ -78,6 +89,8 @@ function runForAgent(name: string, args: unknown, parsed: object, run: () => unk
  * is there, so that people can see where their agent got stuck.
  */
 function keepFailure(name: string, args: unknown, error: unknown) {
+  // Every agent meets it once after a restart, and then sends its message again: nothing is stuck.
+  if (error instanceof AppError && error.code === 'unknownTurn') return
   try {
     const argument = projectArgument(name)
     const value = argument ? (args as Record<string, unknown> | undefined)?.[argument] : undefined
@@ -100,10 +113,12 @@ function keepFailure(name: string, args: unknown, error: unknown) {
 
 /** Runs one action for the app or an agent, and keeps what an agent could not do. */
 export function runAction(name: string, args: unknown, source: 'app' | 'mcp'): unknown {
+  let given = args
   try {
-    return perform(name, args, source)
+    if (source === 'mcp') given = withMessage(args)
+    return perform(name, given, source)
   } catch (error) {
-    if (source === 'mcp') keepFailure(name, args, error)
+    if (source === 'mcp') keepFailure(name, given, error)
     throw error
   }
 }

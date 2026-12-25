@@ -16,13 +16,32 @@ const file = (root: string) => path.join(root, '.map', 'prompts.json')
 
 export const listPrompts = (root: string) => readJson<PromptRecord[]>(file(root), [])
 
+/** File to when it was last changed. */
+export function lastChanged(records: PromptRecord[]): Record<string, string> {
+  const changed: Record<string, string> = {}
+  for (const { calls } of records) {
+    for (const { time, files } of calls) {
+      for (const name of files ?? []) if (!(changed[name] > time)) changed[name] = time
+    }
+  }
+  return changed
+}
+
+export const renamesIn = (records: PromptRecord[]) =>
+  records
+    .flatMap((r) => r.calls)
+    .flatMap(({ tool, target, to, time }) =>
+      tool === 'rename_screen' && target && to ? [{ from: target, to, time }] : [],
+    )
+    .toSorted((a, b) => a.time.localeCompare(b.time))
+
 const failureFile = (root: string) => path.join(root, '.map', 'failures.json')
 /** Only the latest are kept. */
 const FAILURES = 200
 
 const stored = (root: string) => readJson<Failure[]>(failureFile(root), [])
 
-export const lastFailureTime = (root: string) => stored(root).at(-1)?.time ?? ''
+export const lastFailure = (root: string) => stored(root).at(-1)
 
 /** Kept apart from the calls, so that nothing counts a failure as work done. */
 export function recordFailure(root: string, args: unknown, tool: string, error: string) {
@@ -67,20 +86,30 @@ export function recordCall(
   root: string,
   { prompt, replyingTo }: { prompt: string; replyingTo: string },
   tool: string,
-  { target, label }: { target?: string; label?: string },
+  { target, label, to }: { target?: string; label?: string; to?: string },
   files: string[],
 ) {
   const records = listPrompts(root)
   const now = new Date()
-  const last = records.at(-1)
-  const lastUsed = last && Date.parse(last.calls.at(-1)?.time ?? last.time)
-  // The same short answer to another question is another message.
-  const same =
-    last?.prompt === prompt && (!replyingTo || !last.replyingTo || last.replyingTo === replyingTo.slice(0, 4000))
+  // Wherever it is: several agents at work take turns. The same short answer to another question
+  // is another message.
+  const found = records.findLastIndex(
+    (r) =>
+      r.prompt === prompt &&
+      (r.replyingTo ?? '') === replyingTo.slice(0, 4000) &&
+      now.getTime() - Date.parse(r.calls.at(-1)?.time ?? r.time) < IDLE,
+  )
+  // Put back at the end, so that the last record is always the one with the newest call.
   const record =
-    last && same && now.getTime() - lastUsed! < IDLE
-      ? records.pop()!
-      : { id: `p${now.getTime().toString(36)}`, time: now.toISOString(), prompt, calls: [], files: [] as string[] }
+    found >= 0
+      ? records.splice(found, 1)[0]
+      : {
+          id: `p${now.getTime().toString(36)}${records.length}`,
+          time: now.toISOString(),
+          prompt,
+          calls: [],
+          files: [] as string[],
+        }
   if (replyingTo) record.replyingTo = replyingTo.slice(0, 4000)
   // A new project is given copies of the design system: nobody asked for those changes.
   const copies = /^(create_project|import_project)$/.test(tool)
@@ -92,6 +121,7 @@ export function recordCall(
       tool,
       ...(target && { target }),
       ...(label && { label }),
+      ...(to && { to }),
       ...(changed.length && { files: changed }),
     },
   ].slice(-300)

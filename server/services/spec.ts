@@ -22,12 +22,15 @@ export const pageOf = (screen: string) => (isSpecFile(screen) ? screen : screenP
 export const isScreenPath = (file: string) => /^features\/([^/]+)\/\1\.html$/.test(file)
 
 /** The files a page links to, from the root of the project. */
-function links(root: string, file: string): string[] {
+function anchors(root: string, file: string): { to: string; text: string }[] {
   return allElements(fs.readFileSync(path.join(root, file), 'utf8')).flatMap((el) => {
     const href = el.tagName === 'a' ? attr(el, 'href') : undefined
-    return href ? [path.posix.join(path.posix.dirname(file), decodeURIComponent(href.split(/[?#]/)[0]))] : []
+    if (!href) return []
+    const to = path.posix.join(path.posix.dirname(file), decodeURIComponent(href.split(/[?#]/)[0]))
+    return [{ to, text: textOf(el).trim() }]
   })
 }
+const links = (root: string, file: string) => anchors(root, file).map((a) => a.to)
 
 /** The pages, the index first, each by its title. */
 export function specFiles(root: string): SpecFile[] {
@@ -53,6 +56,44 @@ export function pagesLinking(root: string, target: string): Problem[] {
   return specFiles(root)
     .filter(({ file }) => links(root, file).includes(target))
     .map(({ file }) => ({ code: 'missingFile', params: { file, path: target } }))
+}
+
+/** The screens pages of the specification link to: the page of each, and those still to be made. */
+export function screensInSpec(root: string) {
+  const made = new Set(screenNames(root))
+  const pages = specFiles(root).map(({ file }) => {
+    const found = anchors(root, file).flatMap(({ to, text }) => {
+      const name = /^features\/([^/]+)\/\1\.html$/.exec(to)?.[1]
+      return name ? [{ name, text }] : []
+    })
+    return { file, screens: [...new Set(found.map((f) => f.name))], found }
+  })
+  const all = [...new Set(pages.flatMap((p) => p.screens))]
+  const specOf: Record<string, string> = {}
+  for (const name of all) {
+    // The one named after it, or else the one about the fewest others. An index is about none.
+    const about = (p: (typeof pages)[number]) => (path.posix.basename(p.file, '.html') === name ? 0 : p.screens.length)
+    const found = pages
+      .filter((p) => p.screens.includes(name) && path.posix.basename(p.file) !== 'index.html')
+      .toSorted((a, b) => about(a) - about(b))[0]
+    if (found) specOf[name] = found.file
+  }
+  // A screen not made yet has no title of its own: the words that link to it name it.
+  const planned = all
+    .filter((name) => !made.has(name))
+    .map((id) => {
+      const own = pages.filter((p) => p.file === specOf[id])
+      const text = [...own, ...pages].flatMap((p) => p.found).find((f) => f.name === id && f.text)?.text
+      return { id, title: text ?? id }
+    })
+  return { specOf, planned }
+}
+
+/** Pages named or titled after a screen that goes by another name now. */
+export function pagesNamed(root: string, name: string): Problem[] {
+  return specFiles(root)
+    .filter(({ file, title }) => path.posix.basename(file, '.html') === name || title === name)
+    .map(({ file }) => ({ code: 'specOldName', params: { file, name } }))
 }
 
 /** Screens no page of the specification links to. */

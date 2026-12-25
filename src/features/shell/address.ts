@@ -17,7 +17,22 @@ export function readAddress(): string {
 /** The project this page shows, if it has one yet. */
 export const viewed = () => viewing
 
-export const projectHref = (name: string, rest = 'screens') => `#p/${encodeURIComponent(name)}/${rest}`
+export const screenHref = (screen: string) => `#screens/${encodeURIComponent(screen)}`
+
+/** The screen a #screens address names, "" when it names none, null when it is another page's. */
+export function screenInAddress(): string | null {
+  const match = /^#screens(?:\/(.*))?$/.exec(readAddress())
+  return match ? decodeURIComponent(match[1] ?? '') : null
+}
+
+/** Keeps the screen shown in the address, so that loading it again shows the same. */
+export function nameScreen(screen: string) {
+  if (screenInAddress() === null || screenInAddress() === screen) return
+  const rest = screenHref(screen).slice(1)
+  history.replaceState(null, '', viewing ? projectHref(viewing, rest) : `#${rest}`)
+}
+
+export const projectHref = (name: string, rest = 'overview') => `#p/${encodeURIComponent(name)}/${rest}`
 
 /** The address that is handed to others. */
 export const shareHref = (name: string) => `#share/${encodeURIComponent(name)}`
@@ -27,11 +42,11 @@ export function fillAddress(name: string) {
   const rest = location.hash.slice(1)
   if (PREFIX.test(location.hash) || /^(system|new|share)\b/.test(rest)) return
   viewing = name
-  history.replaceState(null, '', projectHref(name, rest || 'screens'))
+  history.replaceState(null, '', projectHref(name, rest || 'overview'))
 }
 
 /** To the project opened last, as when the one shown is gone. */
 export function leaveProject() {
   viewing = null
-  location.hash = '#screens'
+  location.hash = '#overview'
 }

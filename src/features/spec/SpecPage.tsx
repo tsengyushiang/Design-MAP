@@ -5,23 +5,30 @@ import type { PageProps } from '../../api/types.ts'
 import { useFeedback } from '../../components/feedback.ts'
 import { FolderTree } from '../../components/FolderTree.tsx'
 import type { PreviewMessage } from '../../components/Preview.tsx'
+import { usePageRevision } from '../../components/usePageRevision.ts'
 import { Activity } from '../screens/Activity.tsx'
+import { ChangedCount, ChangedMark } from '../screens/ChangedMark.tsx'
 import { Composer } from '../screens/Composer.tsx'
 import { HandOff } from '../screens/HandOff.tsx'
 import { Stage } from '../screens/Stage.tsx'
+import { useChanged } from '../screens/useChanged.ts'
 import { useMarking } from '../screens/useMarking.ts'
+import { featurePath } from '../shell/screenLink.ts'
 
 /** The specification of the project: agents write it, people read it and comment on it. */
-export function SpecPage({ state, act, revision }: PageProps) {
+export function SpecPage({ state, act }: PageProps) {
   const { t } = useTranslation()
   const { notify } = useFeedback()
   const [asked, setAsked] = useState('')
   const [missing, setMissing] = useState<string[]>([])
-  /** A link led out of the specification, to a screen. */
-  const [away, setAway] = useState(false)
+  /** The screen a link led to, out of the specification. */
+  const [away, setAway] = useState('')
   const [visit, setVisit] = useState(0)
   const file = state.spec.some((s) => s.file === asked) ? asked : (state.spec[0]?.file ?? '')
-  const marking = useMarking({ draftKey: `${state.path}\0spec`, place: file, revision, off: away })
+  const revision = usePageRevision(away ? featurePath(away) : file, state.pageRevisions)
+  const marking = useMarking({ draftKey: `${state.path}\0spec`, place: file, revision, off: !!away })
+
+  const changed = useChanged(state.path, state.changed, away ? '' : file)
 
   if (!file) return <main className="page">{t('spec.empty')}</main>
 
@@ -29,7 +36,7 @@ export function SpecPage({ state, act, revision }: PageProps) {
   const waiting = (page: string) => comments.filter((c) => c.screen === page && !c.implemented).length
 
   const go = (page: string) => {
-    setAway(false)
+    setAway('')
     if (page === file) return
     setAsked(page)
     marking.setSelected(null)
@@ -42,7 +49,7 @@ export function SpecPage({ state, act, revision }: PageProps) {
     if (message.type !== 'ready') return
     // A link inside a page leads to another: the list follows. A screen it links to is just shown.
     if (state.spec.some((s) => s.file === message.page)) go(message.page)
-    else setAway(true)
+    else setAway(message.screen)
   }
 
   const open = (page: string) => {
@@ -66,7 +73,13 @@ export function SpecPage({ state, act, revision }: PageProps) {
     <main className="screens spec">
       <nav>
         {/* The folders of spec/ are the levels of the list. */}
-        <FolderTree items={state.spec} folderOf={(s) => s.file.split('/').slice(1, -1)} keyOf={(s) => s.file}>
+        <FolderTree
+          store={`${state.name}:spec`}
+          mark={(inside) => <ChangedCount count={inside.filter((s) => changed(s.file)).length} />}
+          items={state.spec}
+          folderOf={(s) => s.file.split('/').slice(1, -1)}
+          keyOf={(s) => s.file}
+        >
           {(s) => (
             <button
               className="ghost"
@@ -75,6 +88,7 @@ export function SpecPage({ state, act, revision }: PageProps) {
               onClick={() => open(s.file)}
             >
               <span>{s.title}</span>
+              {changed(s.file) && <ChangedMark />}
               {s.planned && <span className="chip">{t('spec.planned')}</span>}
               {waiting(s.file) > 0 && (
                 <span className="badge" title={t('screens.unresolvedCount', { count: waiting(s.file) })}>
@@ -89,9 +103,10 @@ export function SpecPage({ state, act, revision }: PageProps) {
         key={visit}
         {...marking.stage}
         path={file}
-        revision={revision + marking.reload}
+        revision={revision}
+        reload={marking.reload}
         config={marking.config(away ? [] : comments.filter((c) => c.screen === file))}
-        viewOnly={away}
+        viewOnly={!!away}
         onMessage={onMessage}
       />
       <aside>

@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { State } from '../../shared/types.ts'
 import { readAddress, viewed } from '../features/shell/address.ts'
 import type { Act, ApiError } from './types.ts'
 
 /** The server state, kept up to date. `revision` grows when project files change. */
 /** Tells the server which project this page is about. */
-const about = (): Record<string, string> => {
+export const about = (): Record<string, string> => {
   const name = viewed()
   return name ? { 'x-map-project': encodeURIComponent(name) } : {}
 }
@@ -16,7 +16,7 @@ export function useProject() {
   const [error, setError] = useState<ApiError | null>(null)
   const clearError = useCallback(() => setError(null), [])
 
-  const load = useCallback(async () => {
+  const read = useCallback(async () => {
     readAddress()
     const asked = viewed()
     const res = await fetch('/api/state', { headers: about() })
@@ -25,6 +25,23 @@ export function useProject() {
     if (res.ok) setState(await res.json())
     else setError({ code: 'loadFailed' })
   }, [])
+
+  // One read at a time, and at most one waiting: each change of many in a row asks.
+  const reading = useRef(false)
+  const again = useRef(false)
+  const load = useCallback(async () => {
+    again.current = true
+    if (reading.current) return
+    reading.current = true
+    try {
+      while (again.current) {
+        again.current = false
+        await read()
+      }
+    } finally {
+      reading.current = false
+    }
+  }, [read])
 
   const act = useCallback<Act>(async (action, args = {}) => {
     // A file goes as it is; anything else as JSON.

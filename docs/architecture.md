@@ -40,7 +40,8 @@ synced.
 | `screens` | Feature folders and `index.html` |
 | `map` | Steps of the usage guide |
 | `spec` | The pages of the project specification |
-| `files` | `update_file`, `delete_file`, `upload_asset`, `import_project` |
+| `turns` | The short id that stands for a user's message in later calls |
+| `files` | `update_file`, `edit_file`, `delete_file`, `upload_asset`, `import_project` |
 | `check` | Keys, paths, broken references and steps |
 | `migrate` | Moves projects and systems of earlier releases to feature and component folders |
 
@@ -56,6 +57,13 @@ No earlier states are kept. `services/snapshot.ts` compares the files before and
 record what it changed, and zips a project for download. `services/archive.ts` writes and reads the
 `.designmap` file that holds a whole project.
 
+## Speed
+
+Every state read looks at all pages, so what a page's source parsed to is kept (`lib/html.ts`; the
+trees are only read) and what is the same for every page is read once per pass. The state carries the
+calls of the latest ten messages; the history fetches `/api/history`. The app reads the state one at
+a time.
+
 ## Preview
 
 A page is shown in a sandboxed frame without an origin, where the project's scripts run.
@@ -63,7 +71,9 @@ A page is shown in a sandboxed frame without an origin, where the project's scri
 catches events before the project hears them. It locates and marks elements (again when the page
 changes), holds states, delays timers while frozen, replays the clicks of a comment, forwards
 shortcut keys and reports which screen a link led to. It also stands in for `localStorage`, which a
-page without an origin does not have. Previews are reloaded only when files change.
+page without an origin does not have. A project's preview is reloaded only when the revision of the
+page shown changes (`pageRevisions` in `services/snapshot.ts`); the script reports the scroll
+position and takes it back after such a reload.
 
 ## Deployment
 

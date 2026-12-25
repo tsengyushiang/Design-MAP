@@ -337,13 +337,8 @@ button.step[aria-current] {
   margin: 0;
 }
 
-/* The usage guide under the screen. */
 .screens .stage > .canvas {
   min-height: 240px;
-}
-.broken {
-  margin: 0;
-  color: #b91c1c;
 }
 .chip.frozen {
   background: #dbeafe;
@@ -432,46 +427,6 @@ nav input[type='search'] {
   color: var(--ui-accent-600);
 }
 
-/* Steps under the open screen */
-.guide {
-  margin: 0 0 var(--ui-2);
-  padding: 0 0 0 var(--ui-2);
-  border-left: 2px solid var(--ui-slate-200);
-  list-style: none;
-}
-.guide li[aria-current] {
-  border-radius: var(--ui-radius);
-  background: var(--ui-accent-50);
-}
-.guide-row {
-  display: flex;
-  align-items: flex-start;
-}
-.guide-row > button:last-child {
-  flex: none;
-  min-width: 28px;
-  padding: 0;
-}
-.guide-action {
-  flex: 1;
-  align-items: flex-start;
-  min-width: 0;
-  padding: var(--ui-1);
-  justify-content: flex-start;
-  height: auto;
-  text-align: left;
-  white-space: normal;
-}
-.guide p {
-  margin: 0 var(--ui-2) var(--ui-1);
-}
-.steps-empty {
-  padding-left: var(--ui-2);
-}
-
-.unseen .guide-action {
-  color: var(--ui-slate-500);
-}
 /* What happened, beside the screen */
 .live {
   display: flex;
@@ -497,6 +452,12 @@ nav input[type='search'] {
 .busy .pulse {
   background: #16a34a;
   animation: pulse 1.2s ease-in-out infinite alternate;
+}
+.waiting .pulse {
+  background: #16a34a;
+}
+.failed .pulse {
+  background: #dc2626;
 }
 @keyframes pulse {
   to {
@@ -868,6 +829,23 @@ nav .screen > button .badge,
 .spec nav button .chip + .badge {
   margin-left: 0;
 }
+.changed-count {
+  display: inline-block;
+  min-width: 16px;
+  margin-left: var(--ui-2);
+  border-radius: 8px;
+  background: #16a34a;
+  color: #fff;
+  line-height: 16px;
+  text-align: center;
+}
+.changed-mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #16a34a;
+}
 /* The name over its variants is a label, not a row to choose. */
 .library li.with-variants {
   margin: var(--ui-2) 0;
@@ -1025,4 +1003,200 @@ a.button.primary:hover {
 .said .request button.more:hover {
   background: none;
   text-decoration: underline;
+}
+
+/* The whole project: folders as rows, arrows behind the cards. */
+.overview {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  /* Not "hidden": focusing a card would scroll what only the map itself moves. */
+  overflow: clip;
+  background: var(--ui-slate-100);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.overview:active {
+  cursor: grabbing;
+}
+.overview-fit {
+  position: absolute;
+  top: var(--ui-2);
+  right: var(--ui-2);
+  z-index: 2;
+}
+.overview-map {
+  position: absolute;
+  transform-origin: 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+  width: max-content;
+  /* Room on the left for the arrows from one row to another. */
+  padding: var(--ui-4) var(--ui-4) 40px 40px;
+}
+.overview-map > svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  fill: var(--ui-slate-400);
+}
+.overview-edge {
+  fill: none;
+  stroke: var(--ui-slate-400);
+  stroke-width: 1.5;
+}
+.overview-edge.lit {
+  stroke: var(--ui-accent-600);
+  stroke-width: 2.5;
+}
+.overview-edge.faded {
+  opacity: 0.2;
+}
+.overview-map marker.lit {
+  fill: var(--ui-accent-600);
+}
+/* A step, on the edge of the card at the other end of its arrow. */
+.overview-step {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  z-index: 1;
+  overflow: hidden;
+  max-width: 100%;
+  padding: 0 var(--ui-1);
+  transform: translateX(-50%);
+  border-radius: var(--ui-radius);
+  background: var(--ui-accent-600);
+  color: var(--ui-white);
+  font-size: var(--ui-text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.overview-step.before {
+  top: auto;
+  bottom: -10px;
+}
+.overview h3 {
+  position: relative;
+  width: max-content;
+  margin: 0 0 var(--ui-2);
+  color: var(--ui-slate-500);
+  font-size: var(--ui-text-xs);
+}
+.overview-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+}
+.overview-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  width: 144px;
+  min-height: 48px;
+  border: 1px solid var(--ui-slate-300);
+  border-radius: var(--ui-radius);
+  background: var(--ui-white);
+}
+.overview-card > button {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  gap: var(--ui-1);
+  min-width: 0;
+  height: auto;
+  min-height: 46px;
+  padding: var(--ui-1) var(--ui-2);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.overview-card.planned {
+  border-style: dashed;
+  background: var(--ui-slate-50);
+  color: var(--ui-slate-500);
+}
+.overview-card small {
+  width: 100%;
+}
+
+/* The map on the left, the screen picked on it on the right. */
+.split {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(240px, var(--share)) 6px minmax(280px, 1fr);
+}
+.divider {
+  flex: none;
+  background: var(--ui-slate-200);
+  cursor: col-resize;
+  touch-action: none;
+}
+.divider:hover,
+.divider:focus-visible,
+.divider.dragged {
+  background: var(--ui-accent-600);
+}
+.overview-panes > .divider {
+  height: 6px;
+  cursor: row-resize;
+}
+/* A preview would take the pointer from what is being dragged over it. */
+.split:has(.dragged) iframe {
+  pointer-events: none;
+}
+.overview-card.selected {
+  border-color: var(--ui-accent-600);
+  background: var(--ui-accent-100);
+  box-shadow: 0 0 0 2px var(--ui-accent-600);
+  color: var(--ui-accent-800);
+}
+.overview-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ui-white);
+}
+.overview-panes {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.overview-bar {
+  flex-wrap: wrap;
+  margin: 0;
+  padding: var(--ui-1) var(--ui-2);
+  border-bottom: 1px solid var(--ui-slate-200);
+}
+.overview-bar .row {
+  margin: 0;
+}
+.overview-screen,
+.overview-spec {
+  flex-basis: 0;
+  min-height: 80px;
+}
+.overview-side iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+@media (max-width: 900px) {
+  .split {
+    grid-template: minmax(160px, var(--share)) 6px minmax(200px, 1fr) / minmax(0, 1fr);
+  }
+  .split > .divider {
+    cursor: row-resize;
+  }
 }

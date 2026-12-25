@@ -1,4 +1,6 @@
 import path from 'node:path'
+import type { PromptRecord } from '../../shared/types.ts'
+import { readMap } from '../services/map.ts'
 import * as prompts from '../services/prompts.ts'
 import { specFiles } from '../services/spec.ts'
 import { current, isOpen, projectDirs } from '../services/workspace.ts'
@@ -6,21 +8,80 @@ import { define } from './define.ts'
 
 const agent = { mcp: true }
 
-/** What someone new to the project needs: the pages of its specification and what was asked last. */
+const cut = (text: string, length: number) =>
+  text.length > length ? `${text.slice(0, length)}… (${text.length} characters)` : text
+
+/** Messages given whole, and how many before them in a line each. */
+const WHOLE = 3
+const LINES = 5
+const FILES = 20
+/** Up to this many pages of the specification are all listed. */
+const PAGES = 12
+/** Of more, this many lately changed. */
+const LATELY = 8
+
+/** The index and what was last worked on; of the rest, how many each folder has. */
+function specOverview(root: string, records: PromptRecord[]) {
+  const all = specFiles(root)
+  if (all.length <= PAGES) return { spec: all }
+  const known = new Set(all.map((s) => s.file))
+  const wanted = new Set(['spec/index.html'])
+  const calls = records.flatMap((r) => r.calls).toSorted((a, b) => b.time.localeCompare(a.time))
+  for (const { files = [] } of calls) {
+    const pages = files.filter((file) => known.has(file) && !wanted.has(file))
+    // A call that wrote many at once, as an import does, says nothing about which of them matter.
+    if (wanted.size + pages.length <= LATELY + 1) pages.forEach((file) => wanted.add(file))
+  }
+  const otherSpecPages: Record<string, number> = {}
+  for (const { file } of all.filter((s) => !wanted.has(s.file))) {
+    const folder = file.slice(0, file.lastIndexOf('/') + 1)
+    otherSpecPages[folder] = (otherSpecPages[folder] ?? 0) + 1
+  }
+  return { spec: all.filter((s) => wanted.has(s.file)), otherSpecPages }
+}
+
+/** Each screen as "id \"title\"", by folder: to find the one a person names by its title. */
+function directory(root: string) {
+  const groups = new Map<string, string[]>()
+  for (const { id, title, group = '' } of readMap(root).screens) {
+    groups.set(group, [...(groups.get(group) ?? []), title === id ? id : `${id} "${title}"`])
+  }
+  return [...groups].map(([group, screens]) => `${group ? `${group}: ` : ''}${screens.join(', ')}`)
+}
+
+/**
+ * What someone new to the project needs: the pages of its specification and what was asked last.
+ * It is read on every message, so it is kept short.
+ */
 function context() {
-  if (!isOpen()) return { project: null, spec: [], prompts: [] }
+  if (!isOpen()) return { project: null, screens: [], spec: [], earlier: [], prompts: [] }
   const root = current()
-  const recent = prompts.listPrompts(root).slice(-8)
+  const records = prompts.listPrompts(root)
+  const recent = records.slice(-(WHOLE + LINES))
+  // Only the latest message that changed something names its files.
+  const changed = recent.findLast((r) => r.files.length)
+  // Told in the order they were sent, not that of their latest calls.
+  const sent = recent.toSorted((a, b) => a.time.localeCompare(b.time))
   return {
     project: path.basename(root),
-    spec: specFiles(root),
-    prompts: recent.map(({ time, prompt, replyingTo, files }) => ({ time, prompt, replyingTo, files })),
+    screens: directory(root),
+    ...specOverview(root, records),
+    earlier: sent
+      .slice(0, -WHOLE)
+      .map(({ time, prompt }) => `${time.slice(0, 16)} ${cut(prompt.replace(/\s+/g, ' '), 60)}`),
+    prompts: sent.slice(-WHOLE).map((record) => ({
+      time: record.time,
+      prompt: cut(record.prompt, 800),
+      ...(record.replyingTo && { replyingTo: cut(record.replyingTo, 300) }),
+      ...(record === changed && { files: record.files.slice(0, FILES) }),
+      ...(record === changed && record.files.length > FILES && { moreFiles: record.files.length - FILES }),
+    })),
   }
 }
 
 export const contextActions = {
   get_context: define(
-    'The pages of the project specification (read_file them) and the latest messages people sent about the project, with the files each changed. Call it before deciding anything',
+    'The screens by folder with their titles, pages of the specification (read_file them; list_files shows all) and the latest messages people sent about the project (older ones in a line each), with the files last changed. Call it before deciding anything',
     {},
     context,
     agent,

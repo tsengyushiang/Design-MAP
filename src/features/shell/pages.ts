@@ -2,6 +2,7 @@ import type { ComponentType } from 'react'
 import type { PageProps } from '../../api/types.ts'
 import { ComponentsPage } from '../components/ComponentsPage.tsx'
 import { ProjectComponentsPage } from '../components/ProjectComponentsPage.tsx'
+import { OverviewPage } from '../screens/OverviewPage.tsx'
 import { ScreensPage } from '../screens/ScreensPage.tsx'
 import { SpecPage } from '../spec/SpecPage.tsx'
 import { StatsPage } from '../stats/StatsPage.tsx'
@@ -22,6 +23,7 @@ const page = (Component: ComponentType<PageProps>, name: string, intro = name): 
 /** The two areas of the app. Each has its own pages, in the order they are used. */
 export const AREAS = {
   project: {
+    overview: page(OverviewPage, 'overview'),
     screens: page(ScreensPage, 'screens'),
     components: page(ProjectComponentsPage, 'components', 'projectComponents'),
     spec: page(SpecPage, 'spec'),
@@ -41,6 +43,6 @@ export const hrefOf = (area: Area, name: string) => (area === 'system' ? `#syste
 export const NEW_PROJECT = '#new'
 
 export const AREA_HOME: Record<Area, string> = {
-  project: hrefOf('project', 'screens'),
+  project: hrefOf('project', 'overview'),
   system: hrefOf('system', 'components'),
 }

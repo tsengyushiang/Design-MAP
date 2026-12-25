@@ -4,7 +4,7 @@ import { STATES, STATUSES } from '../../shared/constants.ts'
 import type { Comment, CommentRef, Frozen, Interaction, Locator } from '../../shared/types.ts'
 import { AppError } from '../lib/errors.ts'
 import { readJson, writeJson } from '../lib/files.ts'
-import { attr, bodyElements, signature, textOf } from '../lib/html.ts'
+import { attr, bodyElements, itemOf, signature, textOf } from '../lib/html.ts'
 import { parsePage, readIndex, readPart } from './components.ts'
 import { describeElements, readMap } from './map.ts'
 import { screenNames, screenPath } from './screens.ts'
@@ -108,7 +108,7 @@ export function addComment(root: string, input: NewComment): Comment {
   const anchor = element && attr(element, 'data-map-id')
   // A step may point at something that is gone. The comment about the step still stands.
   if (!anchor && !input.step) throw new AppError('elementNotOnScreen')
-  const inside = !!(item || key || selector)
+  const inside = !!(key || selector || (item && (!element || itemOf(element) !== item)))
   const whole = !input.step && !inside && element === elements[0]
   if (!input.comment?.trim()) throw new AppError('emptyComment')
   const comments = listComments(root)
@@ -252,7 +252,7 @@ function request(c: Comment, steps: Interaction[]): string {
 }
 
 const REMINDER = `Rules:
-- Pass this whole message as "prompt" in every tool call.
+- This whole message is the "prompt": send it with your first tool call, then pass the "turn" that call returns.
 - Change only what is listed.
 - Interactions are real JavaScript in the feature or component. Pages must still work when double-clicked.
 - Keep data-map-id and data-map-key. Give new interactive elements a data-map-key, and repeated items a data-map-item.
@@ -313,7 +313,7 @@ export function getPrompt(root: string | null, system: string, ids?: string[], p
   }
   const heading = root ? `Project: ${path.basename(root)} (pass it as "project" to every tool)\n\n` : ''
   // Read through MCP, the text is not what the user typed, so it is not the prompt of the calls.
-  const rules = pasted ? REMINDER : REMINDER.replace(/^- Pass this whole message.*\n/m, '')
+  const rules = pasted ? REMINDER : REMINDER.replace(/^- This whole message is.*\n/m, '')
   return `${heading}${blocks.join('\n\n')}\n\n${rules}`
 }
 

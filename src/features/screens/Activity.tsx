@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Comment } from '../../../shared/types.ts'
+import type { Comment, PromptRecord } from '../../../shared/types.ts'
 import type { PageProps } from '../../api/types.ts'
 import { useActivity } from '../../api/useActivity.ts'
+import { about } from '../../api/useProject.ts'
 import { Dialog } from '../../components/Dialog.tsx'
 import { Icon } from '../../components/Icon.tsx'
 import { useCallText } from './callText.ts'
@@ -28,10 +29,19 @@ const noYear = { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-d
 /** What an agent is doing now and what is still to do. The past opens in a window. */
 export function Activity({ state, act, comments, missing, screen, selected, onShow, children }: Props) {
   const { t, i18n } = useTranslation()
-  const { call, seconds, busy } = useActivity(state.prompts)
+  const { call, failed, seconds, busy, waiting } = useActivity(state.prompts, state.failure)
   const callText = useCallText(state.map.interactions)
   const [open, setOpen] = useState(false)
   const close = () => setOpen(false)
+  // The state holds the calls of the latest messages only.
+  const [full, setFull] = useState<PromptRecord[]>()
+  const newest = state.prompts.at(-1)?.calls.at(-1)?.time
+  useEffect(() => {
+    if (!open) return
+    void fetch('/api/history', { headers: about() })
+      .then((res) => (res.ok ? res.json() : undefined))
+      .then(setFull)
+  }, [open, newest, state.path])
   // The last task stays after the agent stops, so that what it did is not missed.
   const last = state.prompts.at(-1)
   // What an agent has comes before what still waits for one. Done ones are in the history.
@@ -54,13 +64,14 @@ export function Activity({ state, act, comments, missing, screen, selected, onSh
 
   // One line of time, newest first: messages when they were sent, comments when they were done.
   const past = [
-    ...state.prompts.map((record) => ({ time: record.time, record })),
+    ...(full ?? state.prompts).map((record) => ({ time: record.time, record })),
     ...comments
       .filter((c) => c.implemented)
       .map((comment) => ({ time: comment.resolvedAt ?? comment.time ?? '', comment })),
   ].toSorted((a, b) => b.time.localeCompare(a.time))
 
-  const doing = call ? callText(call) : t('live.empty')
+  const text = call ? callText(call) : t('live.empty')
+  const doing = failed ? t('live.failed', { what: text }) : text
   // A file is named without its folders here: the line is short. The whole text is its tooltip.
   const file = call?.target?.includes('/') ? call.target : undefined
   const brief = file ? doing.replace(file, file.slice(file.lastIndexOf('/') + 1)) : doing
@@ -72,9 +83,16 @@ export function Activity({ state, act, comments, missing, screen, selected, onSh
     return new Date(call.time).toLocaleString(i18n.language, noYear)
   }
 
+  const status = () => {
+    if (busy) return t('live.working')
+    if (waiting) return t('live.waiting', { count: seconds })
+    if (seconds < 3600) return t('live.quiet', { count: Math.floor(seconds / 60) })
+    return t('live.quietHours', { count: Math.floor(seconds / 3600) })
+  }
+
   const task = last ? (
     <>
-      <p className="muted task-label">{t(busy ? 'live.working' : 'live.done')}</p>
+      <p className="muted task-label">{status()}</p>
       <PromptEntry key={last.id} record={last} steps={state.map.interactions} open />
     </>
   ) : (
@@ -83,9 +101,9 @@ export function Activity({ state, act, comments, missing, screen, selected, onSh
 
   return (
     <>
-      <div className={busy ? 'live busy' : 'live'}>
+      <div className={['live', busy && 'busy', waiting && 'waiting', failed && 'failed'].filter(Boolean).join(' ')}>
         <span className="pulse" />
-        <span className="doing" role="status" title={doing}>
+        <span className="doing" role="status" title={failed ? `${doing}\n${failed.error}` : doing}>
           {brief}
         </span>
         <span className="muted when">{ago()}</span>

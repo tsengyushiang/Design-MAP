@@ -11,6 +11,8 @@ interface Props {
   version?: 'system'
   query?: string
   revision: number
+  /** Grows when a person, or a comment, asks for the page to start over. */
+  reload?: number
   width: string
   mode: Mode
   frozen: boolean
@@ -49,6 +51,7 @@ export function Stage(props: Props) {
           version={props.version}
           query={props.query}
           revision={props.revision}
+          reload={props.reload}
           width={width}
           title={t('screens.preview')}
           config={props.config}

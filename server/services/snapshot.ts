@@ -27,11 +27,29 @@ export function changedSince(before: Snapshot, root: string): string[] {
   return [...new Set([...before.keys(), ...after.keys()])].filter((f) => before.get(f) !== after.get(f)).sort()
 }
 
+const digest = (files: [string, string][]) => createHash('sha1').update(JSON.stringify(files)).digest('hex')
+
 /** Differs whenever a file does. */
-export const revisionOf = (root: string) =>
-  createHash('sha1')
-    .update(JSON.stringify([...snapshot(root)]))
-    .digest('hex')
+export const revisionOf = (root: string, files = snapshot(root)) => digest([...files])
+
+/** What every page is shown with. */
+const SHARED = /^(styles|components|project-components|assets|fonts)\//
+
+/**
+ * For each page, differs only when what it is shown with does: its file, the shared files and, for
+ * a screen, everything in its feature folder.
+ */
+export function pageRevisions(files: Snapshot, pages: string[]): Record<string, string> {
+  const all = [...files]
+  const shared = all.filter(([file]) => SHARED.test(file))
+  return Object.fromEntries(
+    pages.map((page) => {
+      const folder = /^features\/[^/]+\//.exec(page)?.[0]
+      const own = all.filter(([file]) => (folder ? file.startsWith(folder) : file === page))
+      return [page, digest([...shared, ...own])]
+    }),
+  )
+}
 
 /** What earlier releases kept goes, to free the space. */
 export const dropHistory = (root: string) =>

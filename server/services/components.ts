@@ -111,7 +111,9 @@ export function templateOf(parsed: Parsed, variant?: string): string {
 
 /** Classes a component's CSS defines: the first class of each selector. */
 export function ownedClasses(css: string): string[] {
-  const selectors = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}]+(?=\{)/g) ?? []
+  // Split at the braces: matching "text before a brace" by expression takes quadratic time.
+  const parts = css.replace(/\/\*[\s\S]*?\*\//g, '').split(/([{}])/)
+  const selectors = parts.filter((_part, i) => parts[i + 1] === '{')
   const first = selectors.flatMap((list) => list.split(',').flatMap((s) => /\.(-?[_a-zA-Z][\w-]*)/.exec(s)?.[1] ?? []))
   return [...new Set(first)]
 }
@@ -360,15 +362,22 @@ export function takeElement(page: string, elementId: string, name: string) {
 /** Attributes that name another element by its id. */
 const POINTERS = ['id', 'for', 'data-open', 'data-tab', 'aria-controls', 'aria-labelledby', 'aria-describedby']
 
-/** Gives the ids of a copy names the page does not use, so that copies never act on each other. */
+/**
+ * Gives the ids of a copy names the page does not use, so that copies never act on each other. A
+ * demo page's "example-" is left out: the copy is not an example.
+ */
 function ownIds(copy: string, page: string): string {
   const taken = new Set(allElements(page).flatMap((el) => attr(el, 'id') ?? []))
   const renamed = new Map<string, string>()
   const elements = descendants(fragmentRoot(copy))
   for (const id of elements.flatMap((el) => attr(el, 'id') ?? [])) {
-    if (!taken.has(id)) continue
-    let next = id
-    for (let n = 2; taken.has(next); n++) next = `${id}-${n}`
+    const base = id.replace(/^example-/, '')
+    let next = base
+    for (let n = 2; taken.has(next); n++) next = `${base}-${n}`
+    if (next === id) {
+      taken.add(id)
+      continue
+    }
     taken.add(next)
     renamed.set(id, next)
   }
@@ -385,7 +394,30 @@ function ownIds(copy: string, page: string): string {
   return applyEdits(copy, edits)
 }
 
-/** Replaces placeholder text: of the parts marked data-map-prop, or of a copy that is one element. */
+/** A word with a closing tag, or an element that has none, is HTML; "<name>" alone is not. */
+export const isMarkup = (word: string) => /<\/[a-z][\w-]*\s*>|<(br|hr|img|input)\b[^<>]*>/i.test(word)
+
+/** What makes a button do something. */
+const ACTIONS = ['data-close', 'data-open', 'data-tab', 'data-action']
+
+/** Refuses words that would take away what a person can act on. */
+function keepControls(copy: string, part: Element, name: string, next: string) {
+  const controls = (elements: Element[]) => elements.filter(isInteractive)
+  const before = controls(descendants(part).slice(1))
+  if (!before.length) return
+  const after = controls(allElements(next))
+  const lost = before.filter(
+    (old) =>
+      !after.length ||
+      ACTIONS.some((a) => attr(old, a) !== undefined && !after.some((el) => attr(el, a) !== undefined)),
+  )
+  if (lost.length) throw new AppError('wordsDrop', { name, lost: lost.map((el) => outer(copy, el)).join(' ') })
+}
+
+/**
+ * Replaces placeholder content: of the parts marked data-map-prop, or of a copy that is one
+ * element. HTML goes in as markup, anything else as text.
+ */
 function withWords(copy: string, words: Record<string, string>): string {
   const root = fragmentRoot(copy)
   const edits = [root, ...descendants(root)].flatMap((el) => {
@@ -393,10 +425,23 @@ function withWords(copy: string, words: Record<string, string>): string {
     const text = prop ? words[prop] : el === root && !childElements(el).length ? words.text : undefined
     const { startTag, endTag } = el.sourceCodeLocation ?? {}
     if (text === undefined || !startTag || !endTag) return []
-    const safe = text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    keepControls(copy, el, prop || 'text', text)
+    const safe = isMarkup(text) ? text : text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
     return [{ start: startTag.endOffset, end: endTag.startOffset, text: safe }]
   })
   return applyEdits(copy, edits)
+}
+
+/** Names the copy itself, unlike any other element of the page, so that steps can point at it. */
+function ownKey(copy: string, page: string, name: string): string {
+  const top = fragmentRoot(copy)
+  if (attr(top, 'data-map-key') !== undefined) return copy
+  const taken = new Set(allElements(page).flatMap((el) => attr(el, 'data-map-key') ?? []))
+  for (const el of descendants(top)) taken.add(attr(el, 'data-map-key') ?? '')
+  const base = attr(top, 'id') ?? name
+  let key = base
+  for (let n = 2; taken.has(key); n++) key = `${base}-${n}`
+  return applyEdits(copy, [setAttribute(copy, top, 'data-map-key', key)])
 }
 
 /**
@@ -416,7 +461,8 @@ export function insertCopy(
   const at = target?.sourceCodeLocation?.endTag?.startOffset
   if (at === undefined) throw new AppError('noPlaceForComponent')
   const version = readIndex(system)[name]?.version ?? 1
-  const copy = withWords(ownIds(render(template, { name, version, variant }), page), words)
+  const filled = withWords(render(template, { name, version, variant }), words)
+  const copy = ownKey(addKeys(ownIds(filled, page)), page, name)
   return { page: applyEdits(page, [{ start: at, end: at, text: `${copy}\n` }]), id: attr(fragmentRoot(copy), 'id') }
 }
 

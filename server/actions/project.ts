@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { config } from '../config.ts'
 import { AppError } from '../lib/errors.ts'
 import { listFiles, resolveInside } from '../lib/files.ts'
-import { deleteFile, importProject, updateFile, uploadAsset } from '../services/files.ts'
+import { deleteFile, importProject, editFile, updateFile, uploadAsset } from '../services/files.ts'
 import { createProject, projectRoot } from '../services/project.ts'
 import { applySystem } from '../services/system.ts'
 import { current, deleteProject, listProjects, openProject } from '../services/workspace.ts'
@@ -51,6 +51,12 @@ export const projectActions = {
     'Create or replace a text file (.html, .css, .js, .json, .md, .svg, .yaml). styles/base.css belongs to the design system: writing it changes the system, not this project; other design system files have their own tools. Returns warnings: fix them',
     { file: text, content: text },
     (a) => updateFile(a.file, a.content),
+    agent,
+  ),
+  edit_file: define(
+    'Change parts of a text file without sending all of it. Each old must occur exactly once, after the edits before it; if one does not, nothing changes. Same rules and warnings as update_file',
+    { file: text, edits: z.array(z.object({ old: z.string().min(1), new: z.string() })).min(1) },
+    (a) => editFile(a.file, a.edits),
     agent,
   ),
   delete_file: define(

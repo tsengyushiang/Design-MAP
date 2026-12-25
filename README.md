@@ -8,7 +8,7 @@ Mark up working HTML designs, align with your design system, and generate prompt
 
 | Area | Purpose |
 |---|---|
-| **Projects** (專案) | Screens (use them, follow the steps, comment), Design (the tokens, terminology and components the project has, with how often it uses each component), Spec (the specification, to be read) and Statistics (charts of tool calls and files changed over time). Screens also shows what agents are doing, and every message typed to them with the files it changed. |
+| **Projects** (專案) | Overview (every screen and where its links lead), Screens (use them, mark what can be done, comment), Design (the tokens, terminology and components the project has, with how often it uses each component), Spec (the specification, to be read) and Statistics (charts of tool calls and files changed over time). Screens also shows what agents are doing, and every message typed to them with the files it changed. |
 | **Design system** (設計規範) | Tokens, Terminology, Components (one variant at a time); projects take a copy. |
 
 ```

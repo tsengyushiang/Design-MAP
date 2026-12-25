@@ -5,7 +5,7 @@ import { STEP_TYPES, TRIGGERS } from '../../shared/constants.ts'
 import type { Interaction, Problem, SiteMap } from '../../shared/types.ts'
 import { AppError } from '../lib/errors.ts'
 import { listFiles, writeJson } from '../lib/files.ts'
-import { allElements, attr, bodyElements, textOf } from '../lib/html.ts'
+import { allElements, attr, bodyElements, descendants, itemOf, textOf } from '../lib/html.ts'
 import { screenNames, screenPath } from './screens.ts'
 
 /**
@@ -78,23 +78,41 @@ function groupOf(source: string): string {
     .join('/')
 }
 
+/** As a person meets them: the start, what its links lead to, and so on; then the rest. */
+function inOrder<S extends { id: string }>(screens: S[], start: string, steps: Interaction[]): S[] {
+  const byId = new Map(screens.map((s) => [s.id, s]))
+  const reached = new Set(byId.has(start) ? [start] : [])
+  // A set keeps its order, and what is added while it is walked is walked too.
+  for (const from of reached) {
+    for (const step of steps) {
+      if (step.from === from && step.type === 'navigate' && byId.has(step.to)) reached.add(step.to)
+    }
+  }
+  return [...[...reached].map((id) => byId.get(id)!), ...screens.filter((s) => !reached.has(s.id))]
+}
+
+function titleOf(source: string): string {
+  const title = allElements(source).find((el) => el.tagName === 'title')
+  return title ? textOf(title).trim() : ''
+}
+
 export function readMap(root: string): SiteMap {
   const file = path.join(root, 'map.json')
   const stored = fs.existsSync(file) ? parseMap(fs.readFileSync(file, 'utf8')) : parseMap('{}')
   const names = screenNames(root)
-  return {
-    start: names.includes(stored.start ?? '') ? stored.start! : names.includes('home') ? 'home' : (names[0] ?? ''),
-    screens: names.map((id) => {
-      const group = groupOf(fs.readFileSync(path.join(root, screenPath(id)), 'utf8'))
-      return { id, file: screenPath(id), ...(group && { group }) }
-    }),
-    interactions: complete(stored.steps),
-  }
+  const start = names.includes(stored.start ?? '') ? stored.start! : names.includes('home') ? 'home' : (names[0] ?? '')
+  const interactions = complete(stored.steps)
+  const screens = names.map((id) => {
+    const source = fs.readFileSync(path.join(root, screenPath(id)), 'utf8')
+    const group = groupOf(source)
+    return { id, file: screenPath(id), title: titleOf(source) || id, ...(group && { group }) }
+  })
+  return { start, screens: inOrder(screens, start, interactions), interactions }
 }
 
 export function writeMap(root: string, { start, interactions }: Pick<SiteMap, 'start' | 'interactions'>) {
   // What is only worked out for people is not stored.
-  const derived = ['elementTag', 'elementText', 'broken']
+  const derived = ['elementTag', 'elementText', 'itemText', 'toTitle', 'broken']
   const stored = interactions.map((i) => Object.fromEntries(Object.entries(i).filter(([k]) => !derived.includes(k))))
   writeJson(path.join(root, 'map.json'), { start, interactions: stored })
 }
@@ -135,8 +153,24 @@ function findElement(elements: ReturnType<typeof bodyElements>, ref: string): st
 export function locate(root: string, entry: Interaction): Interaction {
   const elements = elementsOf(root, entry.from)
   const next = { ...entry }
-  const direct = findElement(elements, entry.element)
+  let direct = findElement(elements, entry.element)
   const body = elements[0] ? (attr(elements[0], 'data-map-id') ?? '') : ''
+  // A repeated element is named by its key and the data-map-item it is in: its ID may be unknown.
+  const named = elements.find((e) => attr(e, 'data-map-id') === direct)
+  const wanted = entry.key ?? (named ? attr(named, 'data-map-key') : entry.element)
+  const alike = wanted ? elements.filter((e) => attr(e, 'data-map-key') === wanted) : []
+  const match = entry.item ? alike.find((e) => itemOf(e) === entry.item) : undefined
+  if (match) {
+    next.element = attr(match, 'data-map-id')!
+    delete next.key
+    if (entry.target) next.target = findElement(elements, entry.target) ?? entry.target
+    return next
+  }
+  // There are such elements, but none in that item, and no script makes one: left as given, so
+  // that it is reported rather than pointed at another item's.
+  if (entry.item && alike.some((e) => itemOf(e)) && !scriptKeys(root, entry.from).has(wanted!)) {
+    if (!named) direct = null
+  }
   const key = entry.key ?? (direct ? undefined : entry.element)
   if (entry.key || (!direct && key && scriptKeys(root, entry.from).has(key))) {
     next.key = key
@@ -144,7 +178,7 @@ export function locate(root: string, entry: Interaction): Interaction {
     if (anchor) next.element = anchor
     else if (body && (!entry.element || entry.element === key)) next.element = body
     // A static element found by its key needs no locator of its own.
-    const fixed = elements.find((e) => attr(e, 'data-map-key') === key && !entry.item)
+    const fixed = entry.item ? undefined : elements.find((e) => attr(e, 'data-map-key') === key)
     if (fixed && (!anchor || anchor === attr(fixed, 'data-map-id'))) {
       next.element = attr(fixed, 'data-map-id')!
       delete next.key
@@ -152,29 +186,42 @@ export function locate(root: string, entry: Interaction): Interaction {
   } else if (direct) {
     next.element = direct
   }
+  // A static element inside a repeated item: the step says which.
+  const found = next.key ? undefined : elements.find((e) => attr(e, 'data-map-id') === next.element)
+  if (found && !entry.item && itemOf(found)) next.item = itemOf(found)
   if (entry.target) next.target = findElement(elements, entry.target) ?? entry.target
   return next
+}
+
+/** Each screen and its scripts are read once, however many steps are on it. */
+function once<T>(read: (screen: string) => T) {
+  const found = new Map<string, T>()
+  return (screen: string) => {
+    let value = found.get(screen)
+    if (value === undefined) found.set(screen, (value = read(screen)))
+    return value
+  }
 }
 
 /** What is wrong with each step. A step without problems is left out. */
 export function stepProblems(root: string, map = readMap(root)): Map<string, Problem[]> {
   const screens = new Set(map.screens.map((s) => s.id))
   const found = new Map<string, Problem[]>()
+  const elementsOn = once((screen) => elementsOf(root, screen))
+  const keysOn = once((screen) => scriptKeys(root, screen))
   for (const i of map.interactions) {
     const problems: Problem[] = []
     const report = (code: Problem['code'], screen: string, element = '') =>
       problems.push({ code, params: { step: i.id, screen, element } })
     if (!screens.has(i.from)) report('stepScreen', i.from)
     else {
-      const elements = elementsOf(root, i.from)
+      const elements = elementsOn(i.from)
       const ids = new Set(elements.map((e) => attr(e, 'data-map-id')))
-      const name = i.key ?? i.element
-      if (!ids.has(i.element)) report('stepElement', i.from, name)
-      else if (
-        i.key &&
-        !scriptKeys(root, i.from).has(i.key) &&
-        !elements.some((e) => attr(e, 'data-map-key') === i.key)
-      )
+      const name = `${i.key ?? i.element}${i.item ? ` (data-map-item="${i.item}")` : ''}`
+      const at = elements.find((e) => attr(e, 'data-map-id') === i.element)
+      const elsewhere = !!i.item && !i.key && !!at && !!itemOf(at) && itemOf(at) !== i.item
+      if (!at || elsewhere) report('stepElement', i.from, name)
+      else if (i.key && !keysOn(i.from).has(i.key) && !elements.some((e) => attr(e, 'data-map-key') === i.key))
         report('stepElement', i.from, name)
       if (i.target && !ids.has(i.target)) report('stepTarget', i.from, i.target)
       if (!screens.has(i.to)) report('stepScreen', i.to)
@@ -184,13 +231,24 @@ export function stepProblems(root: string, map = readMap(root)): Map<string, Pro
   return found
 }
 
+/** What tells a repeated item from the others: its heading, or else its first words. */
+function itemText(elements: ReturnType<typeof bodyElements>, item: string): string {
+  const row = elements.find((e) => attr(e, 'data-map-item') === item)
+  if (!row) return ''
+  const inside = descendants(row)
+  const heading = inside.find((e) => /^h[1-6]$/.test(e.tagName))
+  const first = heading ? textOf(heading) : inside.map((e) => textOf(e, false)).find(Boolean)
+  return (first ?? '').slice(0, 30)
+}
+
 /** Adds the tag and text of each step's element, and marks broken steps. */
 export function describeElements(root: string, map: SiteMap): SiteMap {
   const problems = stepProblems(root, map)
+  const elementsOn = once((screen) => elementsOf(root, screen))
   const interactions = map.interactions.map((i) => {
-    const elements = elementsOf(root, i.from)
+    const elements = elementsOn(i.from)
     const element = i.key
-      ? elements.find((e) => attr(e, 'data-map-key') === i.key)
+      ? elements.find((e) => attr(e, 'data-map-key') === i.key && (!i.item || itemOf(e) === i.item))
       : elements.find((e) => attr(e, 'data-map-id') === i.element)
     return {
       ...i,
@@ -201,6 +259,8 @@ export function describeElements(root: string, map: SiteMap): SiteMap {
         : /^(select|input|textarea)$/.test(element.tagName)
           ? (attr(element, 'aria-label') ?? '')
           : textOf(element).slice(0, 60),
+      ...(i.item && { itemText: itemText(elements, i.item) }),
+      ...(i.type === 'navigate' && { toTitle: map.screens.find((s) => s.id === i.to)?.title ?? i.to }),
       broken: problems.has(i.id),
     }
   })
