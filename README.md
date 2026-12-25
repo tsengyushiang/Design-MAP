@@ -21,7 +21,7 @@ Tokens (with a description of when to use each), terminology, base styles, compo
 (HTML, CSS and JavaScript) and fonts form the design system. A new project takes a copy and keeps it
 until you ask your agent to sync it; a project can also make components of its own, kept apart in
 `project-components/`. No earlier states are kept, to save space: a change cannot be undone, so
-download a project to keep a copy. See [design.md](design.md#design-system).
+export a project to keep a copy. See [design.md](design.md#design-system).
 
 ## Principles
 

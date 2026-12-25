@@ -20,6 +20,9 @@ notice that some arrived: follow it. The specification in spec/ is what
 the person reads about the project: keep it in step with the screens, in the same go, and write down
 there what is decided or left open as soon as it is.
 
+Do not try out a design change yourself, in a browser or by running it: fix the warnings that come
+back and leave the rest to the user, who looks at it in the app.
+
 Every call names its project. If the user did not say which project is meant, ask them; list_projects
 shows the names. Never guess.
 

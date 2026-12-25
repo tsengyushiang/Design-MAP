@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCallText } from './callText.ts'
 import type { Interaction, PromptRecord } from '../../../shared/types.ts'
@@ -14,6 +15,9 @@ interface Props {
 export function PromptEntry({ record, steps, open }: Props) {
   const { t, i18n } = useTranslation()
   const callText = useCallText(steps)
+  const [whole, setWhole] = useState(false)
+  // A long message, such as pasted requests, would push everything under it out of sight.
+  const long = record.prompt.length > 160 || record.prompt.split('\n').length > 4
 
   const files = record.files.map((file) => (
     <div key={file} className="file">
@@ -27,7 +31,14 @@ export function PromptEntry({ record, steps, open }: Props) {
         {new Date(record.time).toLocaleString(i18n.language, { dateStyle: 'short', timeStyle: 'short' })}
       </p>
       {record.replyingTo && <p className="asked">{record.replyingTo}</p>}
-      <p className="request">{record.prompt}</p>
+      <div className="request">
+        <p className={long && !whole ? 'folded' : undefined}>{record.prompt}</p>
+        {long && (
+          <button className="more" aria-expanded={whole} onClick={() => setWhole(!whole)}>
+            {t(whole ? 'live.less' : 'live.more')}
+          </button>
+        )}
+      </div>
       {/* What is being worked on shows its files; the calls, which grow long, stay folded. */}
       {open && files}
       {/* A message none of whose calls succeeded has nothing to unfold. */}

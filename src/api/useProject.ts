@@ -27,10 +27,12 @@ export function useProject() {
   }, [])
 
   const act = useCallback<Act>(async (action, args = {}) => {
+    // A file goes as it is; anything else as JSON.
+    const file = args instanceof Blob
     const res = await fetch(`/api/${action}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...about() },
-      body: JSON.stringify(args),
+      headers: { 'content-type': file ? 'application/octet-stream' : 'application/json', ...about() },
+      body: file ? args : JSON.stringify(args),
     })
     const data = await res.json()
     setError(res.ok ? null : { code: data.code, params: data.params, message: data.error })

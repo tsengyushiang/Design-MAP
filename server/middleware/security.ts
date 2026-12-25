@@ -8,13 +8,17 @@ export const requireKnownHost: RequestHandler = (req, res, next) => {
   else res.status(403).json({ error: errorMessage('forbidden'), code: 'forbidden' })
 }
 
-/** Stops other web pages from changing data: same origin and a JSON body only. */
-export const requireTrusted: RequestHandler = (req, res, next) => {
-  const { origin } = req.headers
-  const sameOrigin = !origin || config.allowedHosts.includes(origin.replace(/^https?:\/\//, ''))
-  if (sameOrigin && req.is('application/json')) next()
-  else res.status(403).json({ error: errorMessage('forbidden'), code: 'forbidden' })
-}
+/** Stops other web pages from changing data: same origin, and a body no form can send. */
+const trusted =
+  (type: string): RequestHandler =>
+  (req, res, next) => {
+    const { origin } = req.headers
+    const sameOrigin = !origin || config.allowedHosts.includes(origin.replace(/^https?:\/\//, ''))
+    if (sameOrigin && req.is(type)) next()
+    else res.status(403).json({ error: errorMessage('forbidden'), code: 'forbidden' })
+  }
+export const requireTrusted = trusted('application/json')
+export const requireTrustedFile = trusted('application/octet-stream')
 
 /**
  * The preview runs the scripts of the project, sandboxed without an origin. They must not reach

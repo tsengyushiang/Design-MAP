@@ -109,9 +109,17 @@ is a folder of its own, `.system`; each project holds a copy. No earlier states 
 - Files are written to a temporary file first, then renamed, so a crash does not leave half a file.
 
 ### Download
-- A download button saves a zip of the whole project, the only way to keep a copy of how it is.
+- Download, inside Share, saves a zip of the project to deliver.
 - Name: `<project>.zip`.
 - No MAP script or records. `data-map-*` attributes are kept by default, with an option to remove them.
+
+### Export and import
+- "Export the whole project" saves one file, `<project>.designmap`, to keep a copy or to move the
+  project to another MAP. It holds everything: screens, spec, its copy of the design system, images
+  and fonts, `map.json` and comments. The messages and statistics in `.map/` go with it unless
+  unticked; with them it holds what was typed to agents, in their words.
+- "Import a project" on the new-project page makes a project of such a file, under its name or
+  another. It never overwrites one. Paths that lead outside the project refuse the whole file.
 
 ### MCP tools
 

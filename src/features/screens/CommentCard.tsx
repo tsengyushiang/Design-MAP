@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { useFeedback } from '../../components/feedback.ts'
 import type { Comment } from '../../../shared/types.ts'
 import type { Act } from '../../api/types.ts'
 import { Icon } from '../../components/Icon.tsx'
@@ -17,6 +18,7 @@ interface Props {
 
 export function CommentCard({ act, comment, selected, missing, onShow }: Props) {
   const { t } = useTranslation()
+  const { confirm } = useFeedback()
   const { id, status, state } = comment
   // Waiting to be taken, taken, or to be seen in what was made.
   const shown = comment.implemented ? 'implemented' : status
@@ -54,7 +56,9 @@ export function CommentCard({ act, comment, selected, missing, onShow }: Props) 
           {status === 'resolved' &&
             button('again', t('screens.reopen'), () => void act('update_comment_status', { id, status: 'open' }))}
           {button('remove', t('common.delete'), () => {
-            if (window.confirm(t('screens.confirmRemove'))) void act('delete_comment', { id })
+            void confirm(t('screens.confirmRemove'), t('common.delete')).then(
+              (yes) => yes && act('delete_comment', { id }),
+            )
           })}
         </span>
       </div>

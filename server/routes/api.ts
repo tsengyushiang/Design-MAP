@@ -1,9 +1,12 @@
 import path from 'node:path'
-import { Router, type Request } from 'express'
+import express, { Router, type Request } from 'express'
 import { runAction } from '../actions/index.ts'
-import { requireTrusted } from '../middleware/security.ts'
+import { requireTrusted, requireTrustedFile } from '../middleware/security.ts'
+import { exportProject, restoreProject } from '../services/archive.ts'
+import { projectRoot } from '../services/project.ts'
 import { zipFolder } from '../services/snapshot.ts'
-import { current, getState, subscribe, viewing } from '../services/workspace.ts'
+import { config } from '../config.ts'
+import { current, getState, openProject, subscribe, viewing } from '../services/workspace.ts'
 
 export const apiRouter = Router()
 
@@ -25,6 +28,23 @@ apiRouter.get('/download', (req, res) => {
     res.attachment(`${path.basename(current())}.zip`)
     res.send(Buffer.from(zipFolder(current(), { clean: req.query.clean !== undefined })))
   })
+})
+
+apiRouter.get('/export', (req, res) => {
+  scoped(req.query.project, () => {
+    res.attachment(`${path.basename(current())}.designmap`)
+    res
+      .type('application/octet-stream')
+      .send(Buffer.from(exportProject(current(), { records: req.query.records !== '0' })))
+  })
+})
+
+const file = express.raw({ type: 'application/octet-stream', limit: '200mb' })
+apiRouter.post('/import', requireTrustedFile, file, (req, res) => {
+  const root = projectRoot(config.dataDir, String(req.query.name ?? ''))
+  restoreProject(root, req.body)
+  openProject(root)
+  res.json({ result: null, state: getState() })
 })
 
 apiRouter.post('/:action', requireTrusted, (req, res) => {

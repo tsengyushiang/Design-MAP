@@ -968,3 +968,61 @@ p.dock {
     border-top: 0;
   }
 }
+
+/* Buttons of a window stand at its end. */
+.dialog-actions {
+  justify-content: flex-end;
+  margin-top: var(--ui-3);
+}
+.check {
+  display: flex;
+  gap: var(--ui-2);
+  align-items: center;
+}
+a.button.primary {
+  border-color: var(--ui-accent-600);
+  background: var(--ui-accent-600);
+  color: var(--ui-white);
+}
+a.button.primary:hover {
+  background: var(--ui-accent-700);
+}
+
+.said .request p {
+  margin: 0;
+}
+.said .request p.folded {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  /* The last line fades into the box: there is more. */
+  mask-image: linear-gradient(to bottom, black 55%, transparent);
+}
+/* A quiet line at the foot of the box, not a button of its own. */
+.said .request button.more {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  margin-top: var(--ui-1);
+  padding: var(--ui-1) 0 0;
+  border: 0;
+  border-top: 1px solid var(--ui-slate-200);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ui-accent-700);
+  font-size: var(--ui-text-xs);
+  text-align: center;
+  white-space: normal;
+}
+.said .request button.more::after {
+  content: ' ▾';
+}
+.said .request button.more[aria-expanded='true']::after {
+  content: ' ▴';
+}
+.said .request button.more:hover {
+  background: none;
+  text-decoration: underline;
+}

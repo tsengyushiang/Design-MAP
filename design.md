@@ -19,8 +19,12 @@ each browser tab keeps its own, so people do not move each other's view.
 
 "New project" is in the project menu; it leads to the start page, with no project in view, and only
 making (or choosing) one enters it. The project menu switches projects, on that page
-too. Deleting the open one, with its screens and comments, is a button beside Download, after a
-confirmation.
+too. Deleting the open one, with its screens and comments, is the last button of the project tabs, after a
+confirmation in the app's own window, as deleting a comment does.
+
+Agents do not try their changes out in a browser: they fix the warnings and the user checks the
+result. In the column beside a screen, the message being worked on stays on top (a long one folded),
+then the comments an agent has taken, then those still waiting. Done ones show in the history.
 
 The app is for looking and commenting: only agents change what a project or the design system holds.
 People review and ask; agents make the changes to screens. There are no buttons to add screens, to set
@@ -172,8 +176,11 @@ checked and downloaded with that copy, so a change to the system touches no proj
   preview.
 - Desktop, tablet and mobile are nested bars above the preview, narrower for a narrower screen but
   always readable, not to scale.
-- A download button (an icon at the right of the project tabs, between Share, which does nothing yet, and Delete) saves the project as a zip,
+- Share (an icon at the right of the project tabs) opens a window with the download and a link
+  (`#share/<project>`, whose page is still to be made). The download saves the project as a zip,
   without `map.json`.
+- Beside Share, "Export the whole project" saves one `.designmap` file that can be imported again, with
+  or without messages and statistics ([review.md](review.md#export-and-import)).
 - No drag-and-drop canvas: screens are built by agents.
 
 ### Tokens

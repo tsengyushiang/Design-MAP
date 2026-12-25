@@ -53,7 +53,8 @@ Plain files, no database. `DATA_DIR` holds one folder per project (with its reco
 `.system/` for the design system and `.current`, the open project.
 
 No earlier states are kept. `services/snapshot.ts` compares the files before and after a call, to
-record what it changed, and zips a project for download.
+record what it changed, and zips a project for download. `services/archive.ts` writes and reads the
+`.designmap` file that holds a whole project.
 
 ## Preview
 

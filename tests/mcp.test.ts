@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
+import { zipSync } from 'fflate'
 import type { ActivityFailure, Comment, ComponentInfo, Interaction, SiteMap } from '../shared/types.ts'
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'map-mcp-'))
@@ -10,6 +11,7 @@ process.env.DATA_DIR = data
 const { runAction } = await import('../server/actions/index.ts')
 const { handleMcp } = await import('../server/routes/mcp.ts')
 const { getState, prepareSystem, viewing } = await import('../server/services/workspace.ts')
+const { exportProject, restoreProject } = await import('../server/services/archive.ts')
 prepareSystem()
 
 after(() => fs.rmSync(data, { recursive: true, force: true }))
@@ -514,4 +516,24 @@ test('takes a request for a first component of a project', () => {
   assert.equal(state().implemented, undefined)
   agent('create_component', { project: 'no-parts', name: 'site-nav', html: '<nav class="site-nav">Home</nav>' })
   assert.equal(state().implemented, true)
+})
+
+test('moves a whole project in one file, records and all', () => {
+  agent('create_project', { path: 'kept' })
+  const at = (name: string) => path.join(data, name)
+  runAction('open_project', { path: 'kept' }, 'app')
+  comment({ component: '~own', comment: 'A footer' })
+  const archive = exportProject(at('kept'))
+  restoreProject(at('moved'), archive)
+  for (const file of ['features/home/home.html', 'styles/tokens.css', '.map/comments.json', '.map/prompts.json']) {
+    assert.deepEqual(fs.readFileSync(path.join(at('moved'), file)), fs.readFileSync(path.join(at('kept'), file)))
+  }
+  restoreProject(at('light'), exportProject(at('kept'), { records: false }))
+  assert.equal(fs.existsSync(path.join(at('light'), '.map/prompts.json')), false)
+  assert.equal(fs.existsSync(path.join(at('light'), '.map/comments.json')), true)
+  assert.throws(() => restoreProject(at('kept'), archive), /already has files/)
+  const escaping = zipSync({ '.map/export.json': new Uint8Array(), 'features/../../out.txt': new Uint8Array() })
+  assert.throws(() => restoreProject(at('bad'), escaping), /outside the project/)
+  assert.throws(() => restoreProject(at('bad'), new Uint8Array([1, 2, 3])), /not a project file/)
+  assert.equal(fs.existsSync(at('bad')), false)
 })

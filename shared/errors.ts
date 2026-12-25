@@ -14,6 +14,7 @@ const messages = {
   fullPathNeeded: 'Enter the full path of a folder',
   badProjectName: 'Enter a project name without slashes',
   projectNotEmpty: 'That project already has files. Open it, or pick another name',
+  badArchive: 'This is not a project file exported from MAP',
   notAProject: 'This is not a MAP project',
   textFileOnly: 'Only .html, .css, .js, .json, .md, .svg and .yaml files',
   assetFileOnly: 'Only images and fonts',

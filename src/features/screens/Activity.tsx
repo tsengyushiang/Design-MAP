@@ -34,7 +34,12 @@ export function Activity({ state, act, comments, missing, screen, selected, onSh
   const close = () => setOpen(false)
   // The last task stays after the agent stops, so that what it did is not missed.
   const last = state.prompts.at(-1)
-  const todo = comments.filter((c) => !c.implemented)
+  // What an agent has comes before what still waits for one. Done ones are in the history.
+  const todo = comments
+    .filter((c) => !c.implemented)
+    .toSorted(
+      (a, b) => Number(a.status === 'open') - Number(b.status === 'open') || (b.time ?? '').localeCompare(a.time ?? ''),
+    )
 
   const card = (c: Comment, show: (comment: Comment) => void) => (
     <CommentCard
@@ -67,6 +72,15 @@ export function Activity({ state, act, comments, missing, screen, selected, onSh
     return new Date(call.time).toLocaleString(i18n.language, noYear)
   }
 
+  const task = last ? (
+    <>
+      <p className="muted task-label">{t(busy ? 'live.working' : 'live.done')}</p>
+      <PromptEntry key={last.id} record={last} steps={state.map.interactions} open />
+    </>
+  ) : (
+    <p className="muted">{t('live.idle')}</p>
+  )
+
   return (
     <>
       <div className={busy ? 'live busy' : 'live'}>
@@ -86,14 +100,7 @@ export function Activity({ state, act, comments, missing, screen, selected, onSh
       </div>
       <div className="aside-body">
         {children}
-        {last ? (
-          <>
-            <p className="muted task-label">{t(busy ? 'live.working' : 'live.done')}</p>
-            <PromptEntry key={last.id} record={last} steps={state.map.interactions} open />
-          </>
-        ) : (
-          <p className="muted">{t('live.idle')}</p>
-        )}
+        {task}
         {todo.map((c) => card(c, onShow))}
       </div>
       {open && (

@@ -261,7 +261,8 @@ const REMINDER = `Rules:
 - A new screen: create_screen, link to it, and add its steps. A change to a component: update_component.
 - Update the pages of spec/ that describe what changed, in the same go.
 - Use the words in terminology.yaml and the existing tokens and components. Ask before creating new ones.
-- Fix the warnings that writing returns.`
+- Fix the warnings that writing returns.
+- Do not try the result out yourself, in a browser or by running it: the user checks it in the app.`
 
 /** A place in a request about a component. */
 const placed = (r: CommentRef) =>

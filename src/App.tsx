@@ -1,7 +1,8 @@
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useActivity } from './api/useActivity.ts'
 import { useProject } from './api/useProject.ts'
+import { ConfirmDialog, type Question } from './components/ConfirmDialog.tsx'
 import { ErrorBanner } from './components/ErrorBanner.tsx'
 import { FeedbackContext } from './components/feedback.ts'
 import { useNotice } from './components/useNotice.ts'
@@ -17,8 +18,20 @@ export function App() {
   const { state, revision, error, clearError, act } = useProject()
   const { notice, notify } = useNotice()
   const route = usePage(clearError)
-  const { area, page, creating } = route
-  const feedback = useMemo(() => ({ notify, clearError }), [notify, clearError])
+  const { area, page, creating, shared } = route
+  const [question, setQuestion] = useState<Question | null>(null)
+  const confirm = useCallback(
+    (message: string, action: string) =>
+      new Promise<boolean>((resolve) => {
+        const answer = (yes: boolean) => {
+          setQuestion(null)
+          resolve(yes)
+        }
+        setQuestion({ message, action, answer })
+      }),
+    [],
+  )
+  const feedback = useMemo(() => ({ notify, clearError, confirm }), [notify, clearError, confirm])
 
   // The project comes first: a narrow browser tab shows only the start of its title.
   const focus = route.area === 'system' ? t('areas.system') : state?.name
@@ -33,7 +46,7 @@ export function App() {
   if (!state) return error ? <ErrorBanner error={error} onClose={clearError} /> : <p>{t('app.loading')}</p>
   const Current = page.Component
   // The design system needs no project.
-  const ready = area === 'system' || (state.path && !creating)
+  const ready = !shared && (area === 'system' || (state.path && !creating))
 
   return (
     <FeedbackContext value={feedback}>
@@ -45,9 +58,14 @@ export function App() {
         <>
           <Current key={area === 'system' ? page.title : state.path} state={state} act={act} revision={revision} />
         </>
+      ) : shared ? (
+        <main className="page">
+          <p className="muted">{t('app.shareSoon')}</p>
+        </main>
       ) : (
         <StartPage state={state} act={act} />
       )}
+      {question && <ConfirmDialog {...question} />}
       {notice && (
         <div className="toast" role="status">
           {notice.text}

@@ -109,7 +109,7 @@ metadata:
   namespace: design-map
   annotations:
     # An import carries a whole project in one request.
-    nginx.ingress.kubernetes.io/proxy-body-size: 40m
+    nginx.ingress.kubernetes.io/proxy-body-size: 200m
 spec:
   ingressClassName: nginx
   rules:
