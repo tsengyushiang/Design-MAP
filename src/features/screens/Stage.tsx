@@ -86,17 +86,19 @@ export function Stage(props: Props) {
                 className={mode === 'comment' ? 'primary' : 'ghost'}
                 aria-pressed={mode === 'comment'}
                 title={t('screens.annotateKey')}
+                aria-keyshortcuts="C"
                 onClick={() => props.onMode(mode === 'comment' ? 'preview' : 'comment')}
               >
-                <Icon name="pencil" /> {t('screens.commentMode')}
+                <Icon name="pencil" /> {t('screens.commentMode')} <kbd aria-hidden="true">C</kbd>
               </button>
               <button
                 className={frozen ? 'primary' : 'ghost'}
                 aria-pressed={frozen}
                 title={t('screens.freezeKey')}
+                aria-keyshortcuts="F F2"
                 onClick={() => props.onFreeze(!frozen)}
               >
-                <Icon name="snowflake" /> {t('screens.freeze')}
+                <Icon name="snowflake" /> {t('screens.freeze')} <kbd aria-hidden="true">F</kbd>
               </button>
               <button className="ghost comment-page" onClick={props.onCompose}>
                 <Icon name="comments" /> {t('screens.commentPage')}

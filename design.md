@@ -283,7 +283,7 @@ and writes, on the cards the picked screen leads to, the letters of its steps. A
 - The preview runs the project's JavaScript. "Annotate" (C, Esc to stop) catches the events
   instead, so that a click selects an element and triggers nothing; the one under the pointer is
   framed first. It sits with Freeze, page comment and Reload, which act on the page, in a floating toolbar
-  under the preview. What is only shown on it (mark interactions, mark components, show hidden blocks)
+  under the preview; Annotate and Freeze show their keys (C, F). What is only shown on it (mark interactions, mark components, show hidden blocks)
   is a group of small switches with counts at the top right of the preview, everywhere they exist.
 - Mobile, tablet and desktop are three icon buttons at the top left of the preview, in the row of the
   switches; their tooltips name the device and its width (390, 768, 1440).
@@ -342,7 +342,7 @@ comment in the same way. The overview takes none.
   filed on the page it was begun on (screen, specification page, variant of a component): a chip in the
   window names it, and its ✕ moves the comment to the page shown.
 - The numbers on the page can be clicked, annotating or not: the window then shows those comments,
-  with the same status and actions as in the panel. A click on a number never reaches the page.
+  with the same status and actions as in the panel (that of a whole page or component is at its top left). A click on a number never reaches the page.
 - The side panel starts closed, and the browser remembers whether it is open. Closed, its button
   shows how many comments are not implemented (amber when some have waited over a minute) and a dot
   for what an agent does: working, waiting, failed, done or anything new since the panel was last

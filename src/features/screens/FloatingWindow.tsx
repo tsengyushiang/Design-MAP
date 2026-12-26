@@ -29,15 +29,17 @@ function inWindow(frame: HTMLIFrameElement, rect: Box) {
   return { left: x(rect.x), top: y(rect.y), right: x(rect.x + rect.width), bottom: y(rect.y + rect.height) }
 }
 
-/** Beside the element, wherever there is room for the whole box, or else at the click. */
-function beside(box: ReturnType<typeof inWindow>, width: number, height: number, point?: Point): Point {
+/** Beside the element, wherever there is room for the whole box, or else on it, at the click. */
+function beside(box: ReturnType<typeof inWindow>, width: number, height: number, point?: Point, wide?: boolean): Point {
   const x = within(box.left, width, innerWidth)
   const y = within(box.top, height, innerHeight)
-  if (box.right + GAP + width <= innerWidth - EDGE) return { x: box.right + GAP, y }
-  if (box.left - GAP - width >= EDGE) return { x: box.left - GAP - width, y }
+  // Beside something as wide as the preview is away from the number it was opened from.
+  if (!wide && box.right + GAP + width <= innerWidth - EDGE) return { x: box.right + GAP, y }
+  if (!wide && box.left - GAP - width >= EDGE) return { x: box.left - GAP - width, y }
   if (box.bottom + GAP + height <= innerHeight - EDGE) return { x, y: box.bottom + GAP }
   if (box.top - GAP - height >= EDGE) return { x, y: box.top - GAP - height }
-  const at = point ?? { x: box.right - box.left, y: 0 }
+  // Opened from a number, at the corner the number is on.
+  const at = point ?? { x: 0, y: 0 }
   return {
     x: within(box.left + at.x + GAP, width, innerWidth),
     y: within(box.top + at.y + GAP, height, innerHeight),
@@ -93,7 +95,8 @@ export function FloatingWindow({ anchorKey, rect, point, onClose, children }: Pr
     const { offsetWidth: width, offsetHeight: height } = box.current!
     const frame = document.querySelector<HTMLIFrameElement>('.canvas > iframe')
     let place: Point
-    if (rect && frame) place = beside(inWindow(frame, rect), width, height, point)
+    if (rect && frame)
+      place = beside(inWindow(frame, rect), width, height, point, !point && rect.width >= frame.clientWidth * 0.9)
     else {
       const button = document.querySelector('.comment-page')?.getBoundingClientRect()
       place = button

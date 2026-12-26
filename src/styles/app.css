@@ -300,6 +300,17 @@ button.step[aria-current] {
   white-space: nowrap;
 }
 
+/* The shortcut of a button, as a small key cap. */
+.float-tools kbd {
+  min-width: 18px;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font: var(--ui-text-xs) var(--ui-mono);
+  text-align: center;
+  opacity: 0.65;
+}
+
 .screens .stage > .canvas {
   min-height: 240px;
 }

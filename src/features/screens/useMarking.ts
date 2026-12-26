@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Comment, Frozen } from '../../../shared/types.ts'
 import { forgetStored, type PreviewMessage } from '../../components/Preview.tsx'
+import { shorten } from '../../components/text.ts'
 import { useDraft } from '../../components/useDraft.ts'
 import { locatorOf, markers } from './markers.ts'
 import { insert, locatorOfRef, markOfRef, mentioned, NOTHING, remove, type Writing } from './placeholders.ts'
@@ -167,7 +168,8 @@ export function useMarking({ draftKey, place, revision, off }: Options) {
     // A comment on the whole page takes an element only for an @. Any other click just closes it.
     if (open && !selected) {
       if (picking === null) return close()
-      const name = text.slice(0, 20) || t(`element.${elementKind(tag)}`)
+      // A token goes by its name: a value cut short would read as another one.
+      const name = at.key?.startsWith('--') ? at.key : shorten(text, 20) || t(`element.${elementKind(tag)}`)
       const without = writing.text.slice(0, picking) + writing.text.slice(picking + 1)
       const next = insert({ ...writing, text: without }, picking, at, place, name)
       cursor.current = next.caret

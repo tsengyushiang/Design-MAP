@@ -136,6 +136,8 @@ const bridge = () => {
 
   /** The element a locator names, or nothing. Never another one. */
   const find = (at: At): HTMLElement | null => {
+    // Naming nothing, it is about the whole page, as a comment on a whole component is.
+    if (!at.id && !at.item && !at.key && !at.selector) return document.body
     const anchor = byId(at.id)
     if (!anchor || (!at.item && !at.key && !at.selector)) return anchor
     let scope = anchor
