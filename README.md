@@ -58,6 +58,7 @@ namespace, so deploy first, and it leaves the pod `dev` for the next run
 ## Docs
 
 - [Architecture](docs/architecture.md)
+- [Agent protocol](docs/agent-protocol.md): how agents and the platform work together
 - [Design spec](design.md)
 - [Review spec](review.md)
 - [Feature and test checklist](docs/feature-checklist.md)

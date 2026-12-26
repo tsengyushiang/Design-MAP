@@ -25,7 +25,10 @@ latest messages about the project. With kit: true, for a project you do not know
 tokens, components, terminology and files, so that they need no reading one by one; create_project
 returns the same.
 When everything the message asked for is done, call report_done last, with one line of what was
-done in the user's language. Without it the app cannot tell that you finished.
+done in the user's language. Without it the app cannot tell that you finished. A message that asks
+for several separate pieces of work (features, screens, rounds): after each one call it with
+more: true and what that piece changed, so that people can tell them apart; the last one without.
+Subagents given a piece do the same, and always with more: true.
 
 To change part of a file use edit_file, which sends only what differs; update_file is for new files
 and rewrites. A page read once need not be read whole again: read_file with element returns only those

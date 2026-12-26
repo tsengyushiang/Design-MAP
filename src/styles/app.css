@@ -580,6 +580,12 @@ nav input[type='search'] {
   background: var(--ui-slate-100);
   white-space: pre-wrap;
 }
+.part summary {
+  overflow-wrap: anywhere;
+}
+.part > div {
+  padding-left: var(--ui-3);
+}
 .file {
   font-family: monospace;
   font-size: var(--ui-text-xs);

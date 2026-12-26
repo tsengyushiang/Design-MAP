@@ -62,7 +62,10 @@ design and specification look alike.
   stays as the last one. The server cannot tell when an agent is done, so the agent says
   it (`report_done`, with one line of what was done in the user's language): the line and the message
   then show 完成 and that line, also in the history. A later call for the message, as to fix a
-  warning, keeps the line on the message and shows as work only while it is fresh. The message shows
+  warning, keeps the line on the message and shows as work only while it is fresh. A message that
+  asks for several separate pieces of work is reported after each one (`more: true`): that does not
+  show 完成, and the message lists its parts, newest first and folded, each with its line, the pages
+  it changed and its calls (尚未回報 for what no report covers yet). The message shows
   the comments it carried out, marked 已實作. A message
   names what it changed by the titles of screens and specification pages; file names are folded
   away. Without that report, after a
@@ -96,7 +99,14 @@ So that a project can be picked up again, by the same person or someone else.
   turn the server does not know (it forgets them on a restart), is refused. Calls in a row with the
   same turn are one record. A message sent again with its words, not its turn, joins the record only
   while it is unfinished: within ten minutes, or two hours when nothing else was done since. After
-  `report_done`, or later than that, the same words are a new record.
+  `report_done`, or later than that, the same words are a new record. A report with `more: true`
+  ends a part, not the message: the record and its turn stay, and `最近變更` still compares with how
+  the screens were before the message. Of each part the latest 300 calls are kept; the files of a
+  record are all kept.
+- So that work is not lost with the platform, the answer to `report_done` for a project asks the
+  agent to save its export (`.designmap`) in `design-map-backups/` of the directory it was started in, when
+  the piece changed the project. The platform does not write there, and an agent that cannot run
+  commands saves nothing. Importing the file brings the project back.
 - A short answer ("好") says nothing alone, so `prompt` also goes with `replyingTo`: what the agent
   had said that the message answers, or an empty string. It is shown above the message, in the
   history window and in `get_context`. The same words answering something else are a new record.
@@ -550,7 +560,7 @@ index, unless the import brings its own.
   got it), how long it took and whether a read asked for a part only.
   Statistics shows the total with how many calls it covers, the tools by calls or by characters (with the average) and the ten
   largest results and the ten slowest calls; calls from before sizes were kept are left out of these.
-- `report_done` takes a summary of at most 300 characters.
+- `report_done` takes a summary of at most 300 characters, and `more` when only a part is done.
 - `check_screens` reports, for each screen: what a write would refuse, repeated blocks, broken keys,
   paths and references, things only a server can run, what lies outside the platform, steps that point
   at nothing and links or dialog openers without a step; for components their keys and paths; for the

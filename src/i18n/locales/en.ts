@@ -102,6 +102,7 @@ export const en = {
     news: 'New activity',
   },
   screens: {
+    quoted: '“{{text}}”',
     notMade: 'Not made',
     fit: 'Fit',
     resize: 'Resize',
@@ -228,6 +229,7 @@ export const en = {
     commentAdded: 'Comment added',
   },
   context: {
+    partDone: 'Reported a part done',
     calls_one: '{{count}} tool call',
     calls_other: '{{count}} tool calls',
     nothing: 'Changed no file',
@@ -290,6 +292,7 @@ export const en = {
     font: 'fonts {{names}}',
   },
   live: {
+    unreported: 'Not reported yet',
     synced: 'Synced the design system: {{changes}}',
     components: 'components {{names}}',
     tokens: 'tokens',

@@ -226,3 +226,20 @@ test('keeps the rules in a README current and what the project added', () => {
   assert.equal(withCurrentRules(changed), changed)
   assert.equal(withCurrentRules('# My coffee shop\n'), null)
 })
+
+test('has the words of every step in both languages', async () => {
+  const { stepWords } = await import('../shared/steps.ts')
+  const { en } = await import('../src/i18n/locales/en.ts')
+  const { zhHant } = await import('../src/i18n/locales/zh-Hant.ts')
+  for (const dictionary of [en, zhHant]) {
+    const t = (key: string) => {
+      const found = key.split('.').reduce<unknown>((at, part) => (at as Record<string, unknown>)?.[part], dictionary)
+      assert.equal(typeof found, 'string', key)
+      return found as string
+    }
+    const step = { id: 'a', from: 'a', to: 'b', element: 'x', order: 0, trigger: 'click', type: 'navigate' } as const
+    for (const more of [{ elementText: '送出' }, { key: 'send' }, { elementTag: 'button', item: '1' }]) {
+      stepWords({ ...step, ...more } as Parameters<typeof stepWords>[0], t)
+    }
+  }
+})

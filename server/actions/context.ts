@@ -1,5 +1,7 @@
 import path from 'node:path'
 import { z } from 'zod'
+import { config } from '../config.ts'
+import { finished } from '../../shared/parts.ts'
 import type { PromptRecord } from '../../shared/types.ts'
 import { startingKit } from '../services/kit.ts'
 import { readMap } from '../services/map.ts'
@@ -17,6 +19,14 @@ const cut = (text: string, length: number) =>
 const WHOLE = 3
 const LINES = 5
 const FILES = 20
+/** Told after each report: the agent keeps a copy where the platform cannot lose it. */
+function saveCopy() {
+  if (!isOpen()) return null
+  const name = path.basename(current())
+  const url = `http://${config.allowedHosts[0]}/api/export?project=${encodeURIComponent(name)}`
+  return `If this piece of work changed the project and you can run commands, save a copy of it on the user's computer now, under the directory you were started in (not one you changed to since): curl -sf --create-dirs -o "design-map-backups/${name}-<date and time>.designmap" "${url}". Keep the earlier copies. If it fails, say so to the user.`
+}
+
 /** Up to this many pages of the specification are all listed. */
 const PAGES = 12
 /** Of more, this many lately changed. */
@@ -76,7 +86,7 @@ function context({ kit }: { kit?: boolean }) {
       time: record.time,
       prompt: cut(record.prompt, 800),
       ...(record.replyingTo && { replyingTo: cut(record.replyingTo, 300) }),
-      done: record.calls.findLast((c) => c.tool === 'report_done')?.label,
+      done: record.calls.findLast(finished)?.label,
       ...(record === changed && { files: record.files.slice(0, FILES) }),
       ...(record === changed && record.files.length > FILES && { moreFiles: record.files.length - FILES }),
     })),
@@ -85,9 +95,9 @@ function context({ kit }: { kit?: boolean }) {
 
 export const contextActions = {
   report_done: define(
-    "Call once, last, when the user's message is fully done (also when it was only a question), so that the app shows it as done. summary: one short line of what was done, in the user's language, in words of screens and features, not file names",
-    { summary: z.string().trim().min(1).max(300) },
-    () => null,
+    "Call when the user's message is fully done (also when it was only a question), so that the app shows it as done. A message that asks for several separate pieces of work (features, screens, rounds): call it after each one too, with more: true. summary: one short line of what was done since the last report, in the user's language, in words of screens and features, not file names",
+    { summary: z.string().trim().min(1).max(300), more: z.boolean().optional() },
+    saveCopy,
     agent,
   ),
   get_context: define(

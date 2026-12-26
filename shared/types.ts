@@ -325,6 +325,8 @@ export interface ToolCall {
   ms?: number
   /** The layout of the screens was measured. */
   layout?: boolean
+  /** Set on a report of one part, with more of the message to follow. */
+  more?: boolean
   /** IDs of the screen elements the call added or changed. */
   elements?: string[]
   /** Screen states the call declared or changed. */

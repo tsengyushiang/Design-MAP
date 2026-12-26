@@ -1,5 +1,6 @@
 import path from 'node:path'
 import type { ActivityFailure, Failure, PromptRecord, SystemItem } from '../../shared/types.ts'
+import { finished } from '../../shared/parts.ts'
 import { readJson, writeJson } from '../lib/files.ts'
 import { config } from '../config.ts'
 import { isSystemFile } from './system.ts'
@@ -13,6 +14,8 @@ import { RESENT } from './turns.ts'
 
 /** The same words after this long are a new message. */
 const IDLE = 2 * 60 * 60 * 1000
+/** Calls kept of each part of a message: what one report covers. */
+const PART = 300
 
 const file = (root: string) => path.join(root, '.map', 'prompts.json')
 
@@ -148,7 +151,13 @@ export function recordCall(
   root: string,
   { prompt, replyingTo, turn }: { prompt: string; replyingTo: string; turn?: string },
   tool: string,
-  { target, label, to, synced }: { target?: string; label?: string; to?: string; synced?: SystemItem[] },
+  {
+    target,
+    label,
+    to,
+    synced,
+    more,
+  }: { target?: string; label?: string; to?: string; synced?: SystemItem[]; more?: boolean },
   files: string[],
   comments: string[] = [],
   system?: string[],
@@ -171,10 +180,7 @@ export function recordCall(
   // other work only a short while later, or else the same words are a new message.
   if (found < 0) {
     found = records.findLastIndex(
-      (r) =>
-        same(r) &&
-        !r.calls.some((c) => c.tool === 'report_done') &&
-        now.getTime() - last(r) < (last(r) < latest ? RESENT : IDLE),
+      (r) => same(r) && !r.calls.some(finished) && now.getTime() - last(r) < (last(r) < latest ? RESENT : IDLE),
     )
   }
   // Put back at the end, so that the last record is always the one with the newest call.
@@ -193,6 +199,8 @@ export function recordCall(
   // A new project is given copies of the design system: nobody asked for those changes.
   const copies = /^(create_project|import_project)$/.test(tool)
   const changed = files.filter((name) => !copies || !isSystemFile(name))
+  const open = record.calls.length - 1 - record.calls.findLastIndex((c) => c.tool === 'report_done')
+  if (open >= PART) record.calls.splice(record.calls.length - open, open - PART + 1)
   record.calls = [
     ...record.calls,
     {
@@ -201,6 +209,7 @@ export function recordCall(
       ...(target && { target }),
       ...(label && { label }),
       ...(to && { to }),
+      ...(more && { more }),
       ...(synced?.length && { synced }),
       ...(changed.length && { files: changed }),
       ...(comments.length && { comments }),
@@ -210,7 +219,7 @@ export function recordCall(
       ...(elements?.length && { elements }),
       ...(states?.length && { states }),
     },
-  ].slice(-300)
+  ]
   if (changed.length) {
     record.files = [...new Set([...record.files, ...changed])].sort()
   }

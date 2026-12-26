@@ -196,7 +196,7 @@ function runForAgent(
             label: `${about.from}：${about.description || about.elementText || about.trigger}${more}`,
           }
         : name === 'report_done'
-          ? { label: said.summary as string }
+          ? { label: said.summary as string, ...(said.more === true && { more: true }) }
           : name === 'sync_design_system'
             ? { synced: (result as { changed: SystemItem[] }).changed }
             : {
@@ -239,7 +239,7 @@ function runForAgent(
         },
       )
       recorded?.((seen) => amendCall(root, entry, seen))
-      if (name === 'report_done') closeTurns(prompt, replyingTo)
+      if (name === 'report_done' && !said.more) closeTurns(prompt, replyingTo)
     }
     return result
   })

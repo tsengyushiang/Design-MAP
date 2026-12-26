@@ -11,6 +11,6 @@ export function useCallText(steps: Interaction[]) {
     // A step removed since then is still known by what was noted when it was changed.
     const what = step ? `${step.from}：${words(step).action}` : (call.label ?? call.target ?? '')
     const layout = call.layout ? ` (${t('stats.layout')})` : ''
-    return `${t(`context.tool.${call.tool}` as 'context.tool.update_file', call.tool)} ${what}${layout}`
+    return `${t(call.more ? 'context.partDone' : (`context.tool.${call.tool}` as 'context.tool.update_file'), call.tool)} ${what}${layout}`
   }
 }

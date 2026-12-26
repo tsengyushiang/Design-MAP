@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { finished } from '../../shared/parts.ts'
 import { stateQuery } from '../../shared/state.ts'
 import type { ChangedState, Changes } from '../../shared/types.ts'
 import { connect, pageAddress } from './browser.ts'
@@ -114,7 +115,7 @@ const known = new Map<string, { of: string; result: Promise<Changes> }>()
 function message(root: string) {
   const turn = readBefore(root)?.turn
   const record = listPrompts(root).findLast((r) => r.turn === turn)
-  const summary = record?.calls.findLast((c) => c.tool === 'report_done')?.label
+  const summary = record?.calls.findLast(finished)?.label
   return { ...(record && { time: record.time }), ...(summary && { summary }) }
 }
 

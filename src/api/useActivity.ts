@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { finished } from '../../shared/parts.ts'
 import type { Failure, PromptRecord } from '../../shared/types.ts'
 
 /** A call older than this no longer says the agent is at work. */
@@ -8,7 +9,8 @@ const WAITING = 180
 
 /**
  * The last call an agent made, how many seconds ago, and whether that still counts as working, or
- * as waiting for the next one. Done only when the agent said so (report_done);
+ * as waiting for the next one. Done only when the agent said so (report_done,
+ * not that of one part);
  * a later call for the message that is more than reading, as to fix a warning, shows as work
  * while it is fresh.
  * A failure after it takes its place.
@@ -29,7 +31,7 @@ export function useActivity(prompts: PromptRecord[], failure?: Failure | null) {
   const age = time ? Math.max(0, now - Date.parse(time)) : Infinity
   const seconds = Math.round(age / 1000)
   const busy = seconds < FRESH
-  const reported = calls.findLastIndex((c) => c.tool === 'report_done')
+  const reported = calls.findLastIndex(finished)
   // Looking something up afterwards takes nothing back.
   const worked = calls
     .slice(reported + 1)

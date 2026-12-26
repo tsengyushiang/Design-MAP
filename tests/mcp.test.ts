@@ -20,6 +20,8 @@ const { runAction } = await import('../server/actions/index.ts')
 const { handleMcp, newSession, outdated, withLayout } = await import('../server/routes/mcp.ts')
 const { servePreview } = await import('../server/routes/preview.ts')
 const { getState, prepareSystem, viewing } = await import('../server/services/workspace.ts')
+const { listPrompts } = await import('../server/services/prompts.ts')
+const { finished, partsOf } = await import('../shared/parts.ts')
 const { exportProject, restoreProject } = await import('../server/services/archive.ts')
 prepareSystem()
 
@@ -1254,4 +1256,34 @@ test('reads pages without the IDs, several at once, and edits them keeping the I
     { code: 'invalidInput' },
   )
   runAction('open_project', { path: 'shop' }, 'app')
+})
+
+test('tells the parts of one message apart and keeps the calls of each', () => {
+  agent('create_project', { path: 'piecewise' })
+  const by = (action: string, args: object = {}) =>
+    runAction(action, { project: 'piecewise', prompt: '做兩個功能', replyingTo: '', ...args }, 'mcp')
+  by('list_files')
+  by('report_done', { summary: '第一個', more: true })
+  for (let i = 0; i < 305; i++) by('list_files')
+  by('report_done', { summary: '第二個' })
+  const records = listPrompts(path.join(data, 'piecewise')).filter((r) => r.prompt === '做兩個功能')
+  assert.equal(records.length, 1)
+  assert.deepEqual(
+    partsOf(records[0].calls).map((p) => [p.summary, p.calls.length]),
+    [
+      ['第一個', 2],
+      ['第二個', 300],
+    ],
+  )
+  assert.equal(records[0].calls.filter(finished).length, 1)
+})
+
+test('asks the agent to keep a copy of the project when it reports', () => {
+  agent('create_project', { path: 'copy-asked' })
+  const said = runAction(
+    'report_done',
+    { project: 'copy-asked', prompt: '存檔', replyingTo: '', summary: '好了' },
+    'mcp',
+  )
+  assert.match(String(said), /\/api\/export\?project=copy-asked/)
 })

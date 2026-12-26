@@ -4,7 +4,8 @@ import { useItemsText } from '../components/Behind.tsx'
 import { Folded } from '../../components/Folded.tsx'
 import { Tagged } from './Tagged.tsx'
 import { pageNames, systemNames, type PageName } from './pageNames.ts'
-import type { PromptRecord, State } from '../../../shared/types.ts'
+import { finished, partsOf } from '../../../shared/parts.ts'
+import type { PromptRecord, State, ToolCall } from '../../../shared/types.ts'
 
 interface Props {
   record: PromptRecord
@@ -19,7 +20,7 @@ export function PromptEntry({ record, state }: Props) {
   const itemsText = useItemsText()
 
   // Kept when more calls follow it, as to fix a warning.
-  const summary = record.calls.findLast((c) => c.tool === 'report_done' && !c.error)?.label
+  const summary = record.calls.findLast(finished)?.label
   // The comments this message carried out, so that nobody has to look for them.
   const ids = new Set(record.calls.flatMap((c) => c.comments ?? []))
   const handled = [...state.comments, ...state.componentComments, ...state.projectComponentComments].filter(
@@ -48,6 +49,35 @@ export function PromptEntry({ record, state }: Props) {
     pages.spec.length && t('live.specPages', { names: list(pages.spec) }),
   ].filter(Boolean)
 
+  // Newest first, as everything in the history.
+  const callLines = (calls: ToolCall[]) =>
+    calls.toReversed().map((call, i) =>
+      call.error ? (
+        <div key={i} className="call-failed">
+          {t('live.failed', { what: callText(call) })}
+          <div>{call.error}</div>
+        </div>
+      ) : (
+        <div key={i}>{callText(call)}</div>
+      ),
+    )
+  // Only a message reported in parts is told in parts.
+  const parts = record.calls.some((c) => c.more) ? partsOf(record.calls) : []
+  const partPages = (calls: ToolCall[]) => {
+    const made = pageNames(
+      calls.flatMap((c) => c.files ?? []),
+      state.map.screens,
+      state.spec,
+      state.renames,
+    )
+    return [
+      made.screens.length && list(made.screens),
+      made.spec.length && t('live.specPages', { names: list(made.spec) }),
+    ]
+      .filter(Boolean)
+      .join(t('live.groups'))
+  }
+
   return (
     <article className="entry said">
       <p className="muted when">
@@ -68,6 +98,18 @@ export function PromptEntry({ record, state }: Props) {
       {files.length > 0 && (changed.length > 0 || !synced) && (
         <p>{t('live.changedPages', { names: changed.join(t('live.groups')) || t('live.shared') })}</p>
       )}
+      {parts.toReversed().map((part, i) => {
+        const pages = partPages(part.calls)
+        return (
+          <details key={parts.length - i} className="part">
+            <summary>{part.summary ?? t('live.unreported')}</summary>
+            <div className="muted">
+              {pages && <p>{t('live.changedPages', { names: pages })}</p>}
+              {callLines(part.calls)}
+            </div>
+          </details>
+        )
+      })}
       {/* A message none of whose calls succeeded has nothing to unfold. */}
       {record.calls.length > 0 && (
         <details className="muted">
@@ -81,16 +123,11 @@ export function PromptEntry({ record, state }: Props) {
               {file}
             </div>
           ))}
-          <hr />
-          {record.calls.toReversed().map((call, i) =>
-            call.error ? (
-              <div key={i} className="call-failed">
-                {t('live.failed', { what: callText(call) })}
-                <div>{call.error}</div>
-              </div>
-            ) : (
-              <div key={i}>{callText(call)}</div>
-            ),
+          {parts.length === 0 && (
+            <>
+              <hr />
+              {callLines(record.calls)}
+            </>
           )}
         </details>
       )}

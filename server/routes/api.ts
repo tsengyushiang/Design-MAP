@@ -40,17 +40,18 @@ apiRouter.get('/events', (_req, res) => {
 
 apiRouter.get('/download', (req, res) => {
   scoped(req.query.project, () => {
+    // Zipped first: a failure must not be answered as a file to save.
+    const zip = Buffer.from(zipFolder(current()))
     res.attachment(`${path.basename(current())}.zip`)
-    res.send(Buffer.from(zipFolder(current())))
+    res.send(zip)
   })
 })
 
 apiRouter.get('/export', (req, res) => {
   scoped(req.query.project, () => {
+    const archive = Buffer.from(exportProject(current(), { records: req.query.records !== '0' }))
     res.attachment(`${path.basename(current())}.designmap`)
-    res
-      .type('application/octet-stream')
-      .send(Buffer.from(exportProject(current(), { records: req.query.records !== '0' })))
+    res.type('application/octet-stream').send(archive)
   })
 })
 

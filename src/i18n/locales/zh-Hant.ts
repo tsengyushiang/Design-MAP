@@ -211,6 +211,7 @@ export const zhHant: typeof en = {
     news: '有新動態',
   },
   screens: {
+    quoted: '「{{text}}」',
     notMade: '未製作',
     fit: '全覽',
     resize: '調整大小',
@@ -336,6 +337,7 @@ export const zhHant: typeof en = {
     commentAdded: '已新增註解',
   },
   context: {
+    partDone: '完成一部分',
     calls_one: '呼叫了 {{count}} 次工具',
     calls_other: '呼叫了 {{count}} 次工具',
     nothing: '沒有改到檔案',
@@ -397,6 +399,7 @@ export const zhHant: typeof en = {
     font: '字型 {{names}}',
   },
   live: {
+    unreported: '尚未回報',
     synced: '同步了設計規範：{{changes}}',
     components: '元件 {{names}}',
     tokens: '設計變數',
