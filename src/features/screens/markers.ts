@@ -17,5 +17,6 @@ export function markers(comments: Comment[]) {
   return [...Map.groupBy(unresolved, place).values()].map((group) => ({
     at: locatorOf(group[0]),
     label: group.map((c) => c.id.slice(1)).join(', '),
+    ids: group.map((c) => c.id),
   }))
 }

@@ -7,6 +7,7 @@ import { Icon } from '../../components/Icon.tsx'
 import type { ICONS } from '../../components/icons.ts'
 import { shorten } from '../../components/text.ts'
 import { isSheet, NONE_OWN, sheetLabel } from '../components/route.ts'
+import { Tagged } from './Tagged.tsx'
 
 interface Props {
   act: Act
@@ -17,10 +18,12 @@ interface Props {
   selected: boolean
   /** Its element is not on screen. */
   missing?: boolean
+  /** Shown beside its element, which is framed: it does not say where it is. */
+  beside?: boolean
   onShow: (comment: Comment) => void
 }
 
-export function CommentCard({ act, comment, selected, missing, onShow, state: project, page }: Props) {
+export function CommentCard({ act, comment, selected, missing, beside, onShow, state: project, page }: Props) {
   const { t } = useTranslation()
   const { confirm } = useFeedback()
   const { id, status, state } = comment
@@ -62,7 +65,8 @@ export function CommentCard({ act, comment, selected, missing, onShow, state: pr
           <span className="chip">{comment.variant}</span>
         )}
         <span className="actions">
-          {button('show', t('screens.show'), () => onShow(comment))}
+          {/* Beside its element there is nothing to go and see. */}
+          {!beside && button('show', t('screens.show'), () => onShow(comment))}
           {status === 'resolved' &&
             button('again', t('screens.reopen'), () => void act('update_comment_status', { id, status: 'open' }))}
           {button('remove', t('common.delete'), () => {
@@ -72,27 +76,31 @@ export function CommentCard({ act, comment, selected, missing, onShow, state: pr
           })}
         </span>
       </div>
-      <Folded text={comment.comment} />
-      <p className="muted">
-        {elsewhere && `${elsewhere} · `}
-        {/* The column lists every component's comments, so each says which one it is about. */}
-        {comment.component
-          ? [
-              isSheet(comment.component)
-                ? t(sheetLabel(comment.component))
-                : comment.component === NONE_OWN
-                  ? t('components.from.project')
-                  : comment.component,
-              isSheet(comment.component) ? comment.key : comment.elementText && shorten(comment.elementText),
-            ]
-              .filter(Boolean)
-              .join(' · ')
-          : comment.whole
-            ? t(comment.screen.startsWith('spec/') ? 'spec.onWhole' : 'screens.onWhole')
-            : comment.elementText
-              ? t('screens.on', { text: shorten(comment.elementText) })
-              : t('screens.onElement')}
-      </p>
+      <Folded text={comment.comment}>
+        <Tagged text={comment.comment} refs={comment.refs} />
+      </Folded>
+      {(!beside || missing) && (
+        <p className="muted">
+          {elsewhere && `${elsewhere} · `}
+          {/* The column lists every component's comments, so each says which one it is about. */}
+          {comment.component
+            ? [
+                isSheet(comment.component)
+                  ? t(sheetLabel(comment.component))
+                  : comment.component === NONE_OWN
+                    ? t('components.from.project')
+                    : comment.component,
+                isSheet(comment.component) ? comment.key : comment.elementText && shorten(comment.elementText),
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : comment.whole
+              ? t(comment.screen.startsWith('spec/') ? 'spec.onWhole' : 'screens.onWhole')
+              : comment.elementText
+                ? t('screens.on', { text: shorten(comment.elementText) })
+                : t('screens.onElement')}
+        </p>
+      )}
       {missing && <p className="muted">{t('screens.notOnScreen')}</p>}
       {comment.selector && <p className="muted">{t('screens.inaccurate')}</p>}
     </article>

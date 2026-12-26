@@ -42,8 +42,9 @@ V1 to V3 are built, and MAP runs on Docker Desktop Kubernetes.
 
 ### Comments
 
-Comments are written in one box. It is about the selected element, or the whole screen when nothing
-is selected. Numbered markers show on the preview.
+Comments are written in one box, in a window beside what was picked. It is about that element, or the
+whole page when nothing is picked. Numbered markers show on the preview and open their comments when
+clicked.
 
 | Field | Description |
 |---|---|
@@ -58,7 +59,7 @@ is selected. Numbered markers show on the preview.
 | `frozen` | The clicks, hovered and focused elements that bring the state back |
 | `elementText` | Visible text, for reference |
 | `whole` | About the screen as a whole |
-| `refs` | Elements the text points at, written in it as `<label>` |
+| `refs` | Elements a comment on the whole page points at, written in it as `<label>` |
 | `state` | `default`, or the held states such as `hover focus` |
 | `version` | For a component comment, the component's version when it was made |
 | `baseline` | How things were when asked: the elements carrying the request ID, or the tokens a component uses |

@@ -1,4 +1,4 @@
-import type { Locator } from '../../../shared/types.ts'
+import type { Box, Locator, Point } from '../../../shared/types.ts'
 
 export type Mode = 'comment' | 'preview'
 
@@ -9,7 +9,25 @@ export interface Selection {
   screen: string
   /** Clicks that led there. */
   trail?: Locator[]
-  /** Bring it into view: it was not chosen by clicking the preview. */
+}
+
+/** An element of the preview the comment window sits beside. */
+export interface Anchor {
+  at: Locator
+  screen: string
+  /** Where on it the click was. */
+  point?: Point
+  rect?: Box | null
+}
+
+/** Comments opened from a number on the page, or with "show". */
+export interface Reading {
+  ids: string[]
+  at: Locator
+  screen: string
+  /** The states the comment was made in. */
+  state?: string
+  /** Bring it into view: it was not clicked in the preview. */
   scroll?: boolean
 }
 

@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { useCallText } from './callText.ts'
 import { useItemsText } from '../components/Behind.tsx'
 import { Folded } from '../../components/Folded.tsx'
+import { Tagged } from './Tagged.tsx'
 import { pageNames, systemNames, type PageName } from './pageNames.ts'
 import type { PromptRecord, State } from '../../../shared/types.ts'
 
@@ -59,7 +60,7 @@ export function PromptEntry({ record, state }: Props) {
       {summary && <p>{t('live.doneSummary', { summary })}</p>}
       {handled.map((c) => (
         <p key={c.id} className="handled" title={c.comment}>
-          <span className="chip implemented">{t('status.implemented')}</span> {c.comment}
+          <span className="chip implemented">{t('status.implemented')}</span> <Tagged text={c.comment} refs={c.refs} />
         </p>
       ))}
       {synced && <p>{t('live.synced', { changes: synced })}</p>}

@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { State } from '../../../shared/types.ts'
 import { Divider, useShare } from '../../components/Divider.tsx'
-import { Icon } from '../../components/Icon.tsx'
 import { Preview, type PreviewMessage } from '../../components/Preview.tsx'
 import { useNarrow } from '../../components/useNarrow.ts'
 import { usePageRevision } from '../../components/usePageRevision.ts'
 import { screenHref } from '../shell/address.ts'
 import { featurePath } from '../shell/screenLink.ts'
+import { ViewToggles } from './ViewToggles.tsx'
 import { useComponentMarks } from './componentMarks.ts'
 import { useStepMarks } from './stepText.ts'
 
@@ -77,23 +77,12 @@ export function OverviewPreview({ state, screen, onScreen, marked, onMarked }: P
         <span className="spacer" />
         {made && (
           <>
-            {steps.length > 0 && (
-              <button className={marked ? 'primary' : 'ghost'} aria-pressed={marked} onClick={() => onMarked(!marked)}>
-                <Icon name="target" /> {t('screens.markSteps', { count: steps.length })}
-              </button>
-            )}
-            {parts.length > 0 && (
-              <button className={tagged ? 'primary' : 'ghost'} aria-pressed={tagged} onClick={() => setTagged(!tagged)}>
-                <Icon name="blocks" /> {t('screens.markComponents', { count: parts.length })}
-              </button>
-            )}
-            {hidden > 0 && (
-              <label className="row">
-                <input type="checkbox" checked={reveal} onChange={(e) => setReveal(e.target.checked)} />
-                {t('screens.revealHidden', { count: hidden })}
-              </label>
-            )}
             <button onClick={() => (location.hash = screenHref(screen))}>{t('screens.toScreen')}</button>
+            <ViewToggles
+              steps={{ count: steps.length, on: marked, onChange: onMarked }}
+              components={{ count: parts.length, on: tagged, onChange: setTagged }}
+              hidden={{ count: hidden, on: reveal, onChange: setReveal }}
+            />
           </>
         )}
       </div>

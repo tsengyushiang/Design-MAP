@@ -29,7 +29,7 @@ browser's language, and the choice is remembered. A refused action shows a banne
 a done one a short notice. Leaving or reloading the tab with a comment half written asks first.
 
 Agents do not try their changes out in a browser: they fix the warnings and the user checks the
-result. In the column beside a screen, the message being worked on stays on top (long messages and comments folded),
+result. In the side panel, the message being worked on stays on top (long messages and comments folded),
 then the comments an agent has taken, then those still waiting. Done ones show in the history.
 
 The app is for looking and commenting: only agents change what a project or the design system holds.
@@ -38,11 +38,12 @@ what a click does, to place components or to edit an element: those are asked fo
 
 ## Screens page
 
-Three columns: where to look, the screen, and what happened. On the design system the right
-column tells only what was done to the system, from every project: the calls that changed it or
+Three columns: where to look, the screen, and the side panel of what happened, which starts closed (see
+Comments). On the design system the panel
+tells only what was done to the system, from every project: the calls that changed it or
 took its comments, and the messages they came from. A message names what changed of it
 (components by name, tokens, terminology). Narrower windows narrow the side
-columns, and under 900px the right one goes below the screen, with the comment box beside the history. The lists on the left of screens,
+columns, and under 900px the right one goes below the screen. The lists on the left of screens,
 design and specification look alike.
 
 - **Left:** the screens, in folders that fold when a screen names one (`<meta name="map:group"
@@ -52,7 +53,7 @@ design and specification look alike.
   (`localStorage`) carries over to the other screens, so that states made of data, such as a filled
   cart, are reached by using the screens. Reload starts over with nothing stored. `sessionStorage` is kept the
   same way.
-- **Right:** what matters now. At the top the last thing an agent did and how long ago (green for a
+- **Right:** what matters now, when the panel is open. At the top the last thing an agent did and how long ago (green for a
   minute; the server sees only tool calls, so not when an agent is thinking or done), with a
   button that opens a window: the history (every message typed to agents with the files
   it changed, and implemented comments, in one line of time, newest first: a comment stands where it was
@@ -66,12 +67,12 @@ design and specification look alike.
   names what it changed by the titles of screens and specification pages; file names are folded
   away. Without that report, after a
   minute without a call it says it waits for the next step, and after three how long there has been
-  no activity. Then the comments not yet implemented, and the comment box.
+  no activity. Then the comments not yet implemented, and at the foot the ways to copy them.
 - The list also shows each screen's number of comments not yet implemented, ⚠ on one that does not
   follow the design system (the reasons unfold above the preview), and the id beside a title that two
   screens share. A new project with one screen and no comment or message shows the next steps beside
   it, with "do not show again". History lists the latest 100 messages, also on the design system.
-- **Mark interactions** (標示互動), in the screen's toolbar, frames every element of the screen that
+- **Mark interactions** (標示互動), at the top right of the preview, frames every element of the screen that
   has a step in `map.json`, so that what can be done there is seen at once; pointing at a frame says
   what the step does. Each frame carries a letter (A, B, C… per screen, then AA), and the overview
   writes the same letters, without words, on the cards the screen shown leads to, back links
@@ -132,10 +133,10 @@ So that a project can be picked up again, by the same person or someone else.
   comments say so. `check_screens` reports a screen no page links to and a link that leads nowhere,
   and renaming a screen carries the links. The list shows each page's changed dot and number of comments
   not yet implemented. A link to a screen shows it in place, to be used only: no annotating and no
-  comment box until a page is picked in the list. The tab opens on the first page.
+  comments until a page is picked in the list. The tab opens on the first page.
 - In the app (專案規格 tab) people do not edit them: the list of pages on the left, the page on the
-  right, where its links work, and the same side column as on screens for comments on a page or a
-  part of it. The download holds the same files, readable without MAP.
+  right, where its links work, and comments on a page or a part of it, made the same way as on
+  screens. The download holds the same files, readable without MAP.
 - A page may link to a screen that is not made yet. That is no broken link: the list marks the page
   未製作 until the screen exists. Whether to write the specification first is up to the user.
 - The design system's rules for pages (styles, terminology) do not apply to them, except that words
@@ -196,8 +197,8 @@ checked and downloaded with that copy, so a change to the system touches no proj
 - A project's Design tab lists both what it made and its copies of the system's, each with how
   often its screens use it: copies the server put there, and markup written with the component's
   outermost class. A copy of a system component is only looked at there; it is commented on and
-  changed in the design system, whose own pages count nothing. In place of the comment box it has a
-  link there, and no annotating. While a project has no component of its own, its tab takes a comment
+  changed in the design system, whose own pages count nothing. In place of the tools to comment it has
+  a link there. While a project has no component of its own, its tab takes a comment
   asking for one. The tree shows each component's number of comments not yet implemented.
 - A page holds the markup itself, not a reference to it, and links the component's CSS and JS.
   Only copies put by `insert_component` are rewritten when the component's markup changes.
@@ -256,7 +257,7 @@ and writes, on the cards the picked screen leads to, the letters of its steps. A
   is no other. The picked card stands out, is scrolled into sight and keeps its arrows told while no
   other is pointed at; links followed on the right pick the screen they lead to, as does a page of the specification
   about one screen; an index or a topic page leaves the pick as it is. The preview has
-  "mark interactions", "mark components" and "show hidden blocks", as on the screens tab, and a button
+  the same switches at its top right as on the screens tab ("mark interactions", …), and a button
   to that tab, where comments are made. A comment clicked in the history of the chip over the map
   opens its screen there.
   Under 900px the preview goes below the map. The
@@ -281,10 +282,11 @@ and writes, on the cards the picked screen leads to, the letters of its steps. A
   files do or a comment is added. It stays where it was scrolled to.
 - The preview runs the project's JavaScript. "Annotate" (C, Esc to stop) catches the events
   instead, so that a click selects an element and triggers nothing; the one under the pointer is
-  framed first. It sits with Freeze, Reload and "Show hidden blocks" in a floating toolbar under the
-  preview.
-- Desktop, tablet and mobile are nested bars above the preview, narrower for a narrower screen but
-  always readable, not to scale. Where there is little room they show the widths alone.
+  framed first. It sits with Freeze, page comment and Reload, which act on the page, in a floating toolbar
+  under the preview. What is only shown on it (mark interactions, mark components, show hidden blocks)
+  is a group of small switches with counts at the top right of the preview, everywhere they exist.
+- Mobile, tablet and desktop are three icon buttons at the top left of the preview, in the row of the
+  switches; their tooltips name the device and its width (390, 768, 1440).
 - Share (an icon at the right of the project tabs) opens a window with the download and a link
   (`#share/<project>`, whose page is still to be made). The download saves the project as a zip for
   developers: its files and `map.json`, `steps.html` (each screen's steps with the app's letters,
@@ -320,36 +322,71 @@ and writes, on the cards the picked screen leads to, the letters of its steps. A
 
 
 ### Marking components
-"Mark components" (標示元件), in the toolbar of a screen and above the preview of the overview, frames
+"Mark components" (標示元件), at the top right of the preview of a screen and of the overview, frames
 every copy of a component there in teal with its name, and the variant unless it is the default: the
 same copies the design tab counts, nested ones included. Pointing at one says the name and whether it
 is a project or a design system component. It is apart from "Mark interactions", and both may be on.
 
 ### Comments
-- One comment box. A comment is about the selected element or with nothing selected the
-  whole screen. New screens are asked for there too. A comment half written stays in the box while
-  other screens are looked at, and is filed on the screen it was begun on: a chip above the box names
-  that screen, and its ✕ moves the comment to the screen shown.
+Screens, the specification, a project's design tab and the design system (tokens and terminology too)
+comment in the same way. The overview takes none.
+
+- One comment box, in a small window that opens beside the picked element, or over the toolbar by its
+  "page comment" (整頁註解) button. A comment is about one element or about the whole page. New screens
+  and components are asked for there too. The window stays inside the browser window (beside the
+  element, or where it was clicked when the element leaves no room), follows the element as the page
+  scrolls. It is one box, with the ✕ in its corner, dragged where there is nothing to type in or press.
+  Clicking elements does not move a window that has text. Escape, its ✕ or a click
+  elsewhere closes it; the preview's toolbar does not. Clicking what it is about opens it again.
+- A comment half written is kept when the window closes and while other pages are looked at. It is
+  filed on the page it was begun on (screen, specification page, variant of a component): a chip in the
+  window names it, and its ✕ moves the comment to the page shown.
+- The numbers on the page can be clicked, annotating or not: the window then shows those comments,
+  with the same status and actions as in the panel. A click on a number never reaches the page.
+- The side panel starts closed, and the browser remembers whether it is open. Closed, its button
+  shows how many comments are not implemented (amber when some have waited over a minute) and a dot
+  for what an agent does: working, waiting, failed, done or anything new since the panel was last
+  open. Open, it has the messages, the comments, the history and the buttons to copy comments. A new
+  project opens it for the next steps until the person has chosen.
 - An element made by JavaScript is found again by its static parent, `data-map-item` and
   `data-map-key`. Without a key it is found by position and text and marked "may be inaccurate"; one
   that is not on screen is flagged, never attached to another element.
-- Pointing at more places needs no symbol: once something is written, clicking an element puts
-  `[1 <label>]` at the cursor and marks the element ① on screen. The prompt says which element each one
-  is. The list under the box shows them; hovering frames the element and ✕ removes it.
+- A comment on one element takes no other: with nothing typed, clicking another element moves it
+  there; with something typed, clicking elsewhere in the page does nothing. A closed window with such
+  a draft opens at the element clicked next, with the same text.
+- The window for the whole page is closed by a click in the preview, annotating or not, with its text
+  kept. That click does nothing else: it opens no other comment and the page does not get it. The
+  "page comment" button leaves annotating as it was.
+- Only a comment on the whole page points at places: typing @ (or ＠) shows "click what you mean" in
+  the window, and the next element clicked, annotating or not, takes the place of the @ as
+  a tag `1 <label>` (stored and sent as `[1 <label>]`), marked ① on screen. Typing on, or Escape (the
+  window stays), leaves the @ as text. The window does not move. A draft that has places comes back
+  as that window when an element is clicked while annotating. The comment stays about the whole page. The prompt says
+  which element each one is. While the window is open each shows its number with a ✕ on the element, which takes it out, and
+  so does the frame of the element a comment is about, whose ✕ lets go of it and closes the window: the
+  text is kept, and opens on the next element clicked. The window's own ✕ only closes. Only those
+  that are not in sight, as on another page, are listed under the box, each with its ✕.
+- A place in a comment reads as a tag wherever the comment is shown: while typing, where the cursor
+  steps over it and Backspace or Delete take it whole, in the window, the panel, the history and the
+  messages. The stored text, what agents get and copied comments keep `[1 <label>]`.
+- A comment opened in the window has no "show" button: its element is there. The panel keeps it.
+- The window does not name what is framed beside it: it has no element name or location line, neither
+  while writing nor when reading a comment (the panel has them, and so does the window when the element
+  is not on screen).
 - A comment is sent as it is added; there is no review step. It shows one of three states:
   **waiting** (等待抓取), **taken** (已抓取, as soon as an agent fetches it with `get_prompt` or its
   text is copied) and **implemented** (已實作: an element on its screen got the comment's
   `data-map-rev` and is not as it was when asked; for a component, the component has a newer version
   or a design token its style uses has another value). Waiting is amber, taken blue and implemented
   green, its card greyed. One that is
-  not implemented stays beside the screen. A taken one can be sent again (再送一次). A card has icons to show, send again and delete (after a
+  not implemented stays in the panel. A taken one can be sent again (再送一次). A card has icons to show, send again and delete (after a
   confirmation); a comment is not edited, but deleted and written anew. Agents have no
   tool to set a state. A card also carries chips for the state held (hover, focus, pressed). "Show"
-  brings back the preview width too. Comments on one element share one numbered marker.
+  brings back the preview width too and opens the comment at its element. Comments on one element share one numbered marker.
 - "複製註解" copies the waiting comments as a prompt; where the clipboard cannot be used, the text is
   shown to copy by hand. `get_prompt` takes the waiting ones, or those of the `ids` given, and says so
   when none wait; `list_comments` returns only those already taken.
-- A comment still waiting after a minute says so under the box, asking the person to tell their
+- A comment still waiting after a minute says so at the foot of the panel, asking the person to tell their
   agent to fetch it.
 - MCP cannot wake an idle agent. The page offers a `/loop` command that makes Claude Code look every
   5 minutes while it is open, and do all it finds.
@@ -431,7 +468,7 @@ is a project or a design system component. It is apart from "Mark interactions",
   in its own frame, on a dotted background that tells the component from the page. One line above it
 gives the name, when to use it and, in a project, how often it is used; its class names are the
 name's tooltip. It is annotated exactly like a screen: the same floating toolbar (Annotate,
-  Freeze, Reload), width bars, shortcut keys and comment box, and the same right column: what agents
+  Freeze, page comment, Reload), width buttons, shortcut keys and comment window, and the same side panel: what agents
   are doing, the history window, the comments still to do, and the `/loop` command. There are no state buttons: a state is
   reached by using the component and freezing it. Each variant has its own link.
 

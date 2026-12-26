@@ -1,18 +1,13 @@
 import { useEffect, useState, useRef } from 'react'
-import { useTranslation } from 'react-i18next'
 import type { Comment } from '../../../shared/types.ts'
 import type { PageProps } from '../../api/types.ts'
-import { useFeedback } from '../../components/feedback.ts'
 import type { PreviewMessage } from '../../components/Preview.tsx'
 import { usePageRevision } from '../../components/usePageRevision.ts'
 import { nameScreen, screenInAddress } from '../shell/address.ts'
 import { featurePath } from '../shell/screenLink.ts'
-import { Activity } from './Activity.tsx'
+import { Commenting } from './Commenting.tsx'
 import { useComponentMarks } from './componentMarks.ts'
-import { Composer } from './Composer.tsx'
 import { FirstHint } from './FirstHint.tsx'
-import { HandOff } from './HandOff.tsx'
-import { mentioned } from './placeholders.ts'
 import { renamed } from './renamed.ts'
 import { ScreenList } from './ScreenList.tsx'
 import { Stage } from './Stage.tsx'
@@ -24,8 +19,6 @@ import { Violations } from './Violations.tsx'
 const lastViewed = new Map<string | null, string>()
 
 export function ScreensPage({ state, act }: PageProps) {
-  const { t } = useTranslation()
-  const { notify } = useFeedback()
   const marks = useStepMarks()
   const componentMarks = useComponentMarks()
   const [screen, setScreen] = useState(() => screenInAddress() || (lastViewed.get(state.path) ?? ''))
@@ -74,7 +67,6 @@ export function ScreensPage({ state, act }: PageProps) {
     const named = screenInAddress()
     if (!named || named === shown) return
     setScreen(named)
-    marking.setSelected(null)
     marking.thaw()
   }
   useEffect(() => {
@@ -90,7 +82,6 @@ export function ScreensPage({ state, act }: PageProps) {
   const go = (name: string) => {
     if (name === active.id) return
     setScreen(name)
-    marking.setSelected(null)
     marking.thaw()
   }
 
@@ -100,16 +91,10 @@ export function ScreensPage({ state, act }: PageProps) {
     if (message.type === 'located') setMissing(message.missing)
   }
 
-  // Where the comment in the making was begun, when no element says where it belongs.
-  const begun = !marking.selected && !mentioned(marking.writing).length && marking.writing.on
-  const from = begun ? map.screens.find((s) => s.id === renamed(state.renames, begun) && s.id !== active.id) : undefined
-
-  const addComment = async () => {
-    // Typed about another screen, it goes there, without what this one is held as.
-    const input = { ...marking.input(), ...(from && { screen: from.id, state: undefined, frozen: undefined }) }
-    if ((await act('add_comment', input)) === undefined) return
-    marking.done()
-    notify(t('notice.commentAdded'))
+  // Typed about another screen, a comment goes there, without what this one is held as.
+  const elsewhere = (on: string) => {
+    const from = map.screens.find((s) => s.id === renamed(state.renames, on) && s.id !== active.id)
+    return from && { title: from.title, input: { screen: from.id, state: undefined, frozen: undefined } }
   }
 
   const parts = componentMarks(state.projectComponents, active.id)
@@ -143,37 +128,27 @@ export function ScreensPage({ state, act }: PageProps) {
         hiddenCount={state.hidden[active.id]?.length ?? 0}
         reveal={reveal}
         onReveal={setReveal}
+        onCompose={marking.compose}
         onMessage={onMessage}
         notice={<Violations key={active.id} problems={state.violations[active.id] ?? []} />}
       />
-      <aside>
-        <Activity
-          state={state}
-          act={act}
-          comments={onScreens}
-          missing={missing}
-          screen={active.id}
-          selected={marking.selected?.at.id}
-          onShow={showComment}
-        >
-          {map.screens.length === 1 && !onScreens.length && !state.prompts.length && <FirstHint project={state.name} />}
-        </Activity>
-        <div className="dock">
-          <Composer
-            {...marking.composer}
-            selected={marking.selected}
-            from={
-              from && {
-                title: from.title,
-                onClear: () => marking.composer.onWriting({ ...marking.writing, on: active.id }),
-              }
-            }
-            onClear={() => marking.setSelected(null)}
-            onSubmit={() => void addComment()}
-          />
-        </div>
-        <HandOff act={act} comments={state.comments} project={state.name} />
-      </aside>
+      <Commenting
+        marking={marking}
+        state={state}
+        act={act}
+        comments={onScreens}
+        handOff={state.comments}
+        missing={missing}
+        screen={active.id}
+        onShow={showComment}
+        elsewhere={elsewhere}
+        input={(input) => input}
+        hint={
+          map.screens.length === 1 && !onScreens.length && !state.prompts.length ? (
+            <FirstHint project={state.name} />
+          ) : undefined
+        }
+      />
     </main>
   )
 }

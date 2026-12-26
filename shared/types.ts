@@ -28,6 +28,17 @@ export interface Screen {
   group?: string
 }
 
+/** A place in a page as seen, in pixels from its top left corner. */
+export interface Point {
+  x: number
+  y: number
+}
+
+export interface Box extends Point {
+  width: number
+  height: number
+}
+
 /**
  * Where an element is. `id` is the data-map-id of the element, or of the nearest static parent
  * of one that JavaScript made. `item` and `key` then find it inside that parent.

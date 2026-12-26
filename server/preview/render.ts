@@ -223,9 +223,10 @@ const bridge = () => {
     types.forEach((type) => addEventListener(type, run, true))
 
   listen(['mousedown', 'mouseup', 'pointerdown', 'pointerup'], (event) => {
+    if (numbered(event)) return stop(event)
     if (event.type === 'mousedown') pressed = event.target as Element
     if (event.type === 'mouseup') pressed = null
-    if (annotating()) stop(event)
+    if (annotating() || config.guard) stop(event)
   })
   listen(['dblclick', 'contextmenu', 'submit', 'input', 'change', 'touchstart', 'touchend'], (event) => {
     if (annotating()) stop(event)
@@ -244,25 +245,46 @@ const bridge = () => {
   }
   listen(['click'], (event) => {
     const target = event.target as Element
+    const marker = numbered(event)
+    if (marker) {
+      stop(event)
+      const { at, ids, unpick } = opens.get(marker) ?? {}
+      if (unpick !== undefined) send({ type: 'unpick', unpick })
+      else if (at) send({ type: 'marker', at, ids })
+      return
+    }
     const found = target instanceof Element ? locate(target) : null
     // The project's own clicks, and those done again for a comment, always go through.
     if (!event.isTrusted) return
     if (!annotating()) {
+      // Using the page is a click away from the comment window.
+      send({ type: 'away' })
+      // One that only closes the window does nothing else.
+      if (config.guard) return stop(event)
       if (found) trail.push(found.at)
       // Added now, to come after whatever the project listens with.
       addEventListener('click', leave, { once: true })
       return
     }
     stop(event)
-    if (!found) return
+    if (!found) return send({ type: 'miss' })
     const picked = { at: found.at, tag: found.el.tagName.toLowerCase(), text: clean(found.el) }
-    send({ type: 'select', ...picked, trail: trail.slice(-20) })
+    const { left, top, width, height } = found.el.getBoundingClientRect()
+    const { clientX, clientY } = event as MouseEvent
+    send({
+      type: 'select',
+      ...picked,
+      trail: trail.slice(-20),
+      // Where it is, and where on it the click was: the app puts the comment window there.
+      rect: { x: left, y: top, width, height },
+      point: { x: clientX - left, y: clientY - top },
+    })
   })
   // While frozen, the project must not hear that the pointer or the focus left.
   listen(
     ['mouseover', 'mouseout', 'mouseenter', 'mouseleave', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave'],
     (event) => {
-      if (event.type === 'mouseover' && event.target instanceof Element && event.isTrusted) {
+      if (event.type === 'mouseover' && event.target instanceof Element && event.isTrusted && !numbered(event)) {
         pointed = event.target
         frame(event.target)
       }
@@ -321,11 +343,11 @@ const bridge = () => {
       [box.left + x, box.bottom - y],
       [box.right - x, box.bottom - y],
     ].filter(([px, py]) => px >= 0 && py >= 0 && px < innerWidth && py < innerHeight)
-    // Markers and notes let the pointer through, so they are never what is hit.
+    // A marker is never what covers an element.
     return (
       points.length > 0 &&
       !points.some(([px, py]) => {
-        const hit = document.elementFromPoint(px, py)
+        const hit = document.elementsFromPoint(px, py).find((h) => !h.closest('.map-marker'))
         return hit && (el.contains(hit) || hit.contains(el))
       })
     )
@@ -335,10 +357,17 @@ const bridge = () => {
   interface Marker {
     at: At
     label: string
+    /** The comments a number stands for: a click on it opens them. */
+    ids?: string[]
+    /** A ✕ on what the comment in the making points at: a click takes it out. */
+    unpick?: string
     step?: boolean
     part?: Element
   }
   let marked: Marker[] = []
+  const opens = new WeakMap<Element, Marker>()
+  /** The clickable mark under an event, which is MAP's and not the page's. */
+  const numbered = (event: Event) => (event.target as Element).closest?.('.map-comment')
   const badges = (markers: Marker[]) => {
     marked = markers
     document.querySelectorAll('.map-marker').forEach((m) => m.remove())
@@ -356,6 +385,10 @@ const bridge = () => {
       const badge = document.createElement('div')
       badge.className = marker.step ? 'map-marker map-step' : marker.part ? 'map-marker map-tag' : 'map-marker'
       badge.textContent = marker.label
+      if (marker.ids || marker.unpick !== undefined) {
+        badge.classList.add('map-comment')
+        opens.set(badge, marker)
+      }
       document.body.append(badge)
       const put = (left: number, top: number) => {
         badge.style.left = `${Math.max(0, left + scrollX)}px`
@@ -391,6 +424,18 @@ const bridge = () => {
 
   let told = ''
   let scrolled = ''
+  let anchored = ''
+  /** Where the element the comment window belongs to is now: the window follows it. */
+  const anchor = () => {
+    const at = config.anchor as At | undefined
+    const box = at && find(at)?.getBoundingClientRect()
+    const rect =
+      box && (box.width || box.height) ? { x: box.left, y: box.top, width: box.width, height: box.height } : null
+    const report = at ? JSON.stringify({ of: JSON.stringify(at), rect }) : ''
+    if (report === anchored) return
+    anchored = report
+    if (report) send({ type: 'anchor', ...JSON.parse(report) })
+  }
   /** What is said of each marked element, shown while it is pointed at. */
   const tips = new Map<Element, string[]>()
   let over: Element | null = null
@@ -485,6 +530,7 @@ const bridge = () => {
       told = report
       send({ type: 'located', ...JSON.parse(report) })
     }
+    anchor()
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true })
   }
   // Markers lie on the page, not in what scrolls inside it, so they are placed again.
@@ -492,12 +538,13 @@ const bridge = () => {
   addEventListener(
     'scroll',
     () => {
-      if (placing || !marked.length) return
+      if (placing || (!marked.length && !config.anchor)) return
       placing = requestAnimationFrame(() => {
         placing = 0
         observer.disconnect()
         badges(marked)
         tip()
+        anchor()
         observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true })
       })
     },
@@ -579,6 +626,7 @@ const STYLE = `
 .map-note { position: absolute; z-index: 2147483646; max-width: 260px; padding: 6px 10px; border-radius: 8px; background: #5b21b6; color: #fff; font: 13px/1.5 system-ui, sans-serif; white-space: pre-wrap; pointer-events: none; }
 .map-marker { position: absolute; z-index: 2147483647; min-width: 20px; padding: 0 4px; border-radius: 10px;
   background: #7c3aed; color: #fff; font: bold 12px/20px system-ui; text-align: center; pointer-events: none; }
+.map-comment { pointer-events: auto; cursor: pointer; }
 .map-step { border-radius: 4px; }
 .map-tag { z-index: 2147483645; border-radius: 4px; background: #0f766e; font: 600 11px/16px system-ui; white-space: nowrap; }
 `

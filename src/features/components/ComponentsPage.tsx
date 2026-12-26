@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Icon } from '../../components/Icon.tsx'
 import type { Comment } from '../../../shared/types.ts'
 import type { PageProps } from '../../api/types.ts'
-import { useFeedback } from '../../components/feedback.ts'
-import { Activity } from '../screens/Activity.tsx'
 import { Avoided, Behind } from './Behind.tsx'
-import { Composer } from '../screens/Composer.tsx'
-import { HandOff } from '../screens/HandOff.tsx'
+import { Commenting } from '../screens/Commenting.tsx'
 import { Stage } from '../screens/Stage.tsx'
 import { useMarking } from '../screens/useMarking.ts'
 import { ComponentTree, type Group } from './ComponentTree.tsx'
@@ -22,7 +20,6 @@ const placeOf = (name: string, variant = '') => `components/${name}/${variant}`
  */
 export function ComponentsPage({ state, act, revision, own = false }: PageProps & { own?: boolean }) {
   const { t, i18n } = useTranslation()
-  const { notify } = useFeedback()
   const [asked, setAsked] = useState(() => parseComponentHref(readAddress()))
 
   useEffect(() => {
@@ -62,18 +59,18 @@ export function ComponentsPage({ state, act, revision, own = false }: PageProps 
 
   const mine = comments.filter((c) => c.component === name)
 
-  const add = async () => {
-    const scope = own ? undefined : 'system'
-    const input = {
-      ...marking.input(),
-      screen: undefined,
-      component: name || NONE_OWN,
-      variant: variant || 'default',
-      scope,
-    }
-    if ((await act('add_comment', input)) === undefined) return
-    marking.done()
-    notify(t('notice.commentAdded'))
+  const input = (written: object) => ({
+    variant: variant || 'default',
+    ...written,
+    screen: undefined,
+    component: name || NONE_OWN,
+    scope: own ? undefined : 'system',
+  })
+
+  // Typed about another variant, a comment goes there.
+  const elsewhere = (on: string) => {
+    const from = component?.variants.find((v) => placeOf(name, v.id) === on)
+    return from && { title: from.id, input: { variant: from.id, state: undefined, frozen: undefined } }
   }
 
   const show = (c: Comment) => {
@@ -101,11 +98,23 @@ export function ComponentsPage({ state, act, revision, own = false }: PageProps 
       {!name ? (
         <section className="stage">
           <p className="muted">{t('components.emptyOwn')}</p>
+          <button className="comment-page" onClick={marking.compose}>
+            <Icon name="pencil" /> {t('screens.commentPage')}
+          </button>
         </section>
       ) : (
         <Stage
           {...marking.stage}
           viewOnly={copy}
+          onCompose={marking.compose}
+          // A copy of a system component is not commented on here: this says where to.
+          tools={
+            copy ? (
+              <a className="button" href={componentHref({ name, variant }, false)}>
+                {t('components.inSystem')}
+              </a>
+            ) : undefined
+          }
           path={
             component
               ? `${component.from === 'project' ? 'project-components' : 'components'}/${name}/${name}.html`
@@ -134,37 +143,21 @@ export function ComponentsPage({ state, act, revision, own = false }: PageProps 
           }
         />
       )}
-      {/* The same column as beside a screen. A copy of a system component is not commented on here. */}
-      <aside>
-        <Activity
-          shared={!own}
-          state={state}
-          act={act}
-          comments={comments}
-          missing={[]}
-          screen=""
-          selected={marking.selected?.at.id}
-          onShow={show}
-        />
-        {/* Where the comment box is otherwise: what takes its place says where to write instead. */}
-        {copy ? (
-          <p className="dock">
-            <a href={componentHref({ name, variant }, false)}>{t('components.inSystem')}</a>
-          </p>
-        ) : (
-          <div className="dock">
-            <Composer
-              {...marking.composer}
-              selected={marking.selected?.screen === place ? marking.selected : null}
-              component
-              newComponent={!name}
-              onClear={() => marking.setSelected(null)}
-              onSubmit={() => void add()}
-            />
-          </div>
-        )}
-        <HandOff act={act} comments={comments} project={state.name} />
-      </aside>
+      <Commenting
+        marking={marking}
+        shared={!own}
+        state={state}
+        act={act}
+        comments={comments}
+        handOff={comments}
+        missing={[]}
+        screen=""
+        onShow={show}
+        elsewhere={elsewhere}
+        input={input}
+        component
+        newComponent={!name}
+      />
     </main>
   )
 }

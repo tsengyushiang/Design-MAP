@@ -1,16 +1,26 @@
 import { useEffect, useRef, useState, type ComponentPropsWithRef } from 'react'
-import type { Frozen, Locator } from '../../shared/types.ts'
+import type { Box, Frozen, Locator, Point } from '../../shared/types.ts'
 import { viewed } from '../features/shell/address.ts'
 import { featurePath } from '../features/shell/screenLink.ts'
 
 export interface PreviewMessage {
-  type: 'ready' | 'select' | 'key' | 'frozen' | 'located' | 'scrolled'
+  type:
+    'ready' | 'select' | 'key' | 'frozen' | 'located' | 'scrolled' | 'marker' | 'unpick' | 'anchor' | 'away' | 'miss'
   /** The screen the page now shows: links inside it lead to others. */
   screen: string
   /** The file of the page it now shows. */
   page: string
-  /** The element that was clicked. */
+  /** The element that was clicked, or the one a clicked number is on. */
   at: Locator
+  /** The comments of a clicked number. */
+  ids: string[]
+  /** The label of the place a clicked ✕ is on, empty for what the comment is about. */
+  unpick: string
+  /** Where an element is in the page as seen, and where on it the click was. */
+  rect: Box | null
+  point: Point
+  /** Which element the place told of belongs to. */
+  of: string
   tag: string
   text: string
   key: string

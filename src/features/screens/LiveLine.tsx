@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Comment, PromptRecord } from '../../../shared/types.ts'
 import type { PageProps } from '../../api/types.ts'
@@ -18,6 +18,8 @@ export interface LiveProps extends Pick<PageProps, 'state' | 'act'> {
   onShow: (comment: Comment) => void
   /** On the design system: its own activity, not that of the project. */
   shared?: boolean
+  /** A button at the end of the line. */
+  end?: ReactNode
 }
 
 const short = { dateStyle: 'short', timeStyle: 'short' } as const
@@ -25,7 +27,7 @@ const short = { dateStyle: 'short', timeStyle: 'short' } as const
 const noYear = { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' } as const
 
 /** The last thing an agent did, in one line, with the way to the past, which opens in a window. */
-export function LiveLine({ state, act, comments, screen, selected, onShow, shared }: LiveProps) {
+export function LiveLine({ state, act, comments, screen, selected, onShow, shared, end }: LiveProps) {
   const { t, i18n } = useTranslation()
   const { call, failed, done, seconds, busy, waiting } = useActivity(
     shared ? state.systemPrompts : state.prompts,
@@ -86,6 +88,7 @@ export function LiveLine({ state, act, comments, screen, selected, onShow, share
         >
           <Icon name="clock" />
         </button>
+        {end}
         {failed && (
           <p className="why" title={failed.error}>
             {failed.error}

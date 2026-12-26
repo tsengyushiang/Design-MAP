@@ -22,7 +22,24 @@ const same = (ref: CommentRef, at: Locator, screen: string) =>
   ref.key === at.key &&
   ref.selector === at.selector
 
-/** Puts an element into the text at a position. Returns the new writing and where to go on typing. */
+/** Where places stand in a text, in the order of the text. */
+export function tagsIn(text: string, refs: CommentRef[]) {
+  const found: { from: number; to: number }[] = []
+  for (const { label } of refs) {
+    const written = `[${label}]`
+    for (let from = text.indexOf(written); from >= 0; from = text.indexOf(written, from + 1))
+      found.push({ from, to: from + written.length })
+  }
+  return found.toSorted((a, b) => a.from - b.from)
+}
+
+/** The mark on a place in the preview, which a click takes it out with. */
+export const markOfRef = (ref: CommentRef) => `${String.fromCharCode(0x245f + numberOf(ref))} ✕`
+
+/**
+ * Puts an element into the text at a position. Returns the new writing, what was added and where to
+ * go on typing.
+ */
 export function insert(writing: Writing, at: number, element: Locator, screen: string, name: string) {
   const refs = mentioned(writing)
   const known = refs.find((r) => same(r, element, screen))
@@ -32,7 +49,7 @@ export function insert(writing: Writing, at: number, element: Locator, screen: s
   const text = `${writing.text.slice(0, from)}[${label}]${writing.text.slice(from)}`
   const { id, item, key, selector } = element
   const next = known ? refs : [...refs, { id, item, key, selector, screen, label }]
-  return { writing: { text, refs: next }, caret: from + label.length + 2 }
+  return { writing: { text, refs: next }, added: `[${label}]`, caret: from + label.length + 2 }
 }
 
 /** Takes a place out of the text. */

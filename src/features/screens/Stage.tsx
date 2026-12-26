@@ -2,8 +2,9 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Icon } from '../../components/Icon.tsx'
 import { Preview, type PreviewMessage } from '../../components/Preview.tsx'
-import { DeviceBar } from './DeviceBar.tsx'
+import { DeviceButtons } from './DeviceButtons.tsx'
 import type { Mode } from './types.ts'
+import { ViewToggles } from './ViewToggles.tsx'
 
 interface Props {
   /** The page shown, inside the project, or the design system with version "system". */
@@ -19,6 +20,10 @@ interface Props {
   config: object
   /** The page can only be used and reloaded. */
   viewOnly?: boolean
+  /** Opens a comment on the whole page. */
+  onCompose: () => void
+  /** Further tools, first in the toolbar. */
+  tools?: ReactNode
   /** Steps of the screen, and whether to frame their elements. */
   stepCount?: number
   marked?: boolean
@@ -48,7 +53,14 @@ export function Stage(props: Props) {
   return (
     <section className="stage">
       {props.notice}
-      <DeviceBar width={width} onWidth={props.onWidth} />
+      <div className="view-row">
+        <DeviceButtons width={width} onWidth={props.onWidth} />
+        <ViewToggles
+          steps={{ count: props.stepCount ?? 0, on: !!props.marked, onChange: (on) => props.onMarked?.(on) }}
+          components={{ count: props.componentCount ?? 0, on: !!props.tagged, onChange: (on) => props.onTagged?.(on) }}
+          hidden={{ count: hiddenCount, on: !!props.reveal, onChange: (on) => props.onReveal?.(on) }}
+        />
+      </div>
       <div className={frozen ? 'canvas is-frozen' : 'canvas'}>
         <Preview
           path={props.path}
@@ -67,6 +79,7 @@ export function Stage(props: Props) {
           </span>
         )}
         <div className="float-tools" role="toolbar">
+          {props.tools}
           {!props.viewOnly && (
             <>
               <button
@@ -85,35 +98,14 @@ export function Stage(props: Props) {
               >
                 <Icon name="snowflake" /> {t('screens.freeze')}
               </button>
+              <button className="ghost comment-page" onClick={props.onCompose}>
+                <Icon name="comments" /> {t('screens.commentPage')}
+              </button>
             </>
-          )}
-          {!!props.stepCount && (
-            <button
-              className={props.marked ? 'primary' : 'ghost'}
-              aria-pressed={props.marked}
-              onClick={() => props.onMarked?.(!props.marked)}
-            >
-              <Icon name="target" /> {t('screens.markSteps', { count: props.stepCount })}
-            </button>
-          )}
-          {!!props.componentCount && (
-            <button
-              className={props.tagged ? 'primary' : 'ghost'}
-              aria-pressed={props.tagged}
-              onClick={() => props.onTagged?.(!props.tagged)}
-            >
-              <Icon name="blocks" /> {t('screens.markComponents', { count: props.componentCount })}
-            </button>
           )}
           <button className="ghost" onClick={props.onReload}>
             <Icon name="reload" /> {t('screens.reload')}
           </button>
-          {hiddenCount > 0 && (
-            <label className="row">
-              <input type="checkbox" checked={props.reveal} onChange={(e) => props.onReveal?.(e.target.checked)} />
-              {t('screens.revealHidden', { count: hiddenCount })}
-            </label>
-          )}
         </div>
       </div>
       {props.children}

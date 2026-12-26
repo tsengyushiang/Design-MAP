@@ -2,14 +2,11 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Comment } from '../../../shared/types.ts'
 import type { PageProps } from '../../api/types.ts'
-import { useFeedback } from '../../components/feedback.ts'
 import { FolderTree } from '../../components/FolderTree.tsx'
 import type { PreviewMessage } from '../../components/Preview.tsx'
 import { usePageRevision } from '../../components/usePageRevision.ts'
-import { Activity } from '../screens/Activity.tsx'
 import { ChangedCount, ChangedMark } from '../screens/ChangedMark.tsx'
-import { Composer } from '../screens/Composer.tsx'
-import { HandOff } from '../screens/HandOff.tsx'
+import { Commenting } from '../screens/Commenting.tsx'
 import { Stage } from '../screens/Stage.tsx'
 import { useChanged } from '../screens/useChanged.ts'
 import { useMarking } from '../screens/useMarking.ts'
@@ -18,7 +15,6 @@ import { featurePath } from '../shell/screenLink.ts'
 /** The specification of the project: agents write it, people read it and comment on it. */
 export function SpecPage({ state, act }: PageProps) {
   const { t } = useTranslation()
-  const { notify } = useFeedback()
   const [asked, setAsked] = useState('')
   const [missing, setMissing] = useState<string[]>([])
   /** The screen a link led to, out of the specification. */
@@ -39,7 +35,6 @@ export function SpecPage({ state, act }: PageProps) {
     setAway('')
     if (page === file) return
     setAsked(page)
-    marking.setSelected(null)
     marking.thaw()
   }
 
@@ -58,10 +53,10 @@ export function SpecPage({ state, act }: PageProps) {
     go(page)
   }
 
-  const addComment = async () => {
-    if ((await act('add_comment', marking.input())) === undefined) return
-    marking.done()
-    notify(t('notice.commentAdded'))
+  // Typed about another page, a comment goes there.
+  const elsewhere = (on: string) => {
+    const from = state.spec.find((s) => s.file === on)
+    return from && { title: from.title, input: { screen: from.file, state: undefined, frozen: undefined } }
   }
 
   const showComment = (c: Comment) => {
@@ -107,31 +102,22 @@ export function SpecPage({ state, act }: PageProps) {
         reload={marking.reload}
         config={marking.config(away ? [] : comments.filter((c) => c.screen === file))}
         viewOnly={!!away}
+        onCompose={marking.compose}
         onMessage={onMessage}
       />
-      <aside>
-        <Activity
-          state={state}
-          act={act}
-          comments={comments}
-          missing={missing}
-          screen={file}
-          selected={marking.selected?.at.id}
-          onShow={showComment}
-        />
-        {!away && (
-          <div className="dock">
-            <Composer
-              {...marking.composer}
-              selected={marking.selected}
-              page
-              onClear={() => marking.setSelected(null)}
-              onSubmit={() => void addComment()}
-            />
-          </div>
-        )}
-        <HandOff act={act} comments={state.comments} project={state.name} />
-      </aside>
+      <Commenting
+        marking={marking}
+        state={state}
+        act={act}
+        comments={comments}
+        handOff={state.comments}
+        missing={missing}
+        screen={file}
+        onShow={showComment}
+        elsewhere={elsewhere}
+        input={(input) => input}
+        page
+      />
     </main>
   )
 }
