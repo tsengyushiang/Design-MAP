@@ -7,7 +7,6 @@ import { writeAtomic } from '../lib/files.ts'
 import { componentComments, listComments, withImplemented } from './comments.ts'
 import { listComponents } from './components.ts'
 import { readBefore } from './before.ts'
-import { layoutProblems, madeOf, notCovered } from './layoutResults.ts'
 import { dropHistory, pageRevisions, revisionOf, snapshot } from './snapshot.ts'
 import { screensInSpec, specFiles } from './spec.ts'
 import { avoidedWords } from './check.ts'
@@ -239,8 +238,6 @@ export function getState(): State {
     const none = { projectComponents: [], projectComponentComments: [] }
     const empty = {
       violations: {},
-      layout: {},
-      uncovered: {},
       comments: [],
       revision: '',
       pageRevisions: {},
@@ -264,13 +261,10 @@ export function getState(): State {
   const pages = [...screenNames(root).map(screenPath), ...spec.map((s) => s.file)]
   const map = describeElements(root, readMap(root))
   const revisions = pageRevisions(files, pages)
-  const made = madeOf(screenNames(root), map.states, revisions)
   return {
     ...base,
     name: path.basename(root),
     map,
-    layout: layoutProblems(root, made),
-    uncovered: notCovered(root, made),
     violations: violations(root),
     comments: withImplemented(
       root,

@@ -10,6 +10,11 @@ export const about = (): Record<string, string> => {
   return name ? { 'x-map-project': encodeURIComponent(name) } : {}
 }
 
+/** At most one read in this long, however many changes are told: an agent brings many in a row. */
+const APART = 2000
+/** Of a tab nobody looks at, which only shows in its title and icon that there is work. */
+const APART_HIDDEN = 15_000
+
 export function useProject() {
   const [state, setState] = useState<State | null>(null)
   const [revision, setRevision] = useState(0)
@@ -43,6 +48,22 @@ export function useProject() {
     }
   }, [read])
 
+  // Told of a change: read now, or once the time since the last read is up.
+  const last = useRef(0)
+  const due = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const changed = useCallback(() => {
+    clearTimeout(due.current)
+    const wait = last.current + (document.hidden ? APART_HIDDEN : APART) - Date.now()
+    due.current = setTimeout(
+      () => {
+        due.current = undefined
+        last.current = Date.now()
+        void load()
+      },
+      Math.max(0, wait),
+    )
+  }, [load])
+
   const act = useCallback<Act>(async (action, args = {}) => {
     // A file goes as it is; anything else as JSON.
     const file = args instanceof Blob
@@ -54,7 +75,8 @@ export function useProject() {
     const data = await res.json()
     setError(res.ok ? null : { code: data.code, params: data.params, message: data.error })
     if (!res.ok) return undefined
-    setState(data.state)
+    // A lookup changes nothing and brings no state.
+    if (data.state) setState(data.state)
     return data.result
   }, [])
 
@@ -65,20 +87,31 @@ export function useProject() {
     const connect = () => {
       events = new EventSource('/api/events')
       events.onopen = () => void load()
-      events.onmessage = () => void load()
+      events.onmessage = changed
       // A browser gives up for good when the server answers with an error, as while it restarts.
       events.onerror = () => {
         if (events.readyState !== EventSource.CLOSED) return
         retry = setTimeout(connect, 2000)
       }
     }
+    // Back in sight: what was put off is read at once.
+    const shown = () => {
+      if (document.hidden || due.current === undefined) return
+      clearTimeout(due.current)
+      due.current = undefined
+      last.current = Date.now()
+      void load()
+    }
+    document.addEventListener('visibilitychange', shown)
     void load()
     connect()
     return () => {
+      document.removeEventListener('visibilitychange', shown)
+      clearTimeout(due.current)
       clearTimeout(retry)
       events.close()
     }
-  }, [load])
+  }, [load, changed])
 
   // Another project in the address, as after choosing one or going back.
   useEffect(() => {

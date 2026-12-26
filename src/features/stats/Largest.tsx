@@ -27,8 +27,7 @@ export function Largest({ calls, toolName, by }: Props) {
             <tr key={i}>
               <td>{toolName(c.tool)}</td>
               <td>
-                {c.target} {c.layout && <span className="chip">{t('stats.layout')}</span>}{' '}
-                {c.narrowed && <span className="chip">{t('stats.narrowed')}</span>}
+                {c.target} {c.narrowed && <span className="chip">{t('stats.narrowed')}</span>}
               </td>
               <td>{shown(c[by]!)}</td>
             </tr>

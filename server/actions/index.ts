@@ -39,6 +39,9 @@ export const actions: Record<string, Action> = {
 /** Tools that change nothing. */
 const READS = /^(list_|get_|read_|check_)/
 
+/** get_prompt reads too, but takes the comments it gives. */
+export const onlyReads = (name: string) => READS.test(name) && name !== 'get_prompt'
+
 /** Tools that name the project themselves. All others get a `project` argument from agents. */
 const NAMED: Record<string, string> = { create_project: 'path', import_project: 'project' }
 /** What can be done with a project that is not there yet. */
@@ -245,10 +248,6 @@ function runForAgent(
   })
 }
 
-/** A part of a call that failed beside an answer that did not, as a layout that was not measured. */
-export const noteFailure = (name: string, args: unknown, message: string) =>
-  keepFailure(name, args, new AppError('layoutNotMeasured', { message }))
-
 /**
  * Keeps a failed call with the project it named, or with the open one when it named none, so that
  * people can see where their agent got stuck.
@@ -330,8 +329,11 @@ function perform(name: string, args: unknown, source: 'app' | 'mcp', recorded?: 
   if (!parsed.success) throw new AppError('invalidInput', { detail: z.prettifyError(parsed.error) })
   const run = () => action.run(parsed.data as never, source)
   const result = source === 'mcp' ? runForAgent(name, args, parsed.data, run, recorded) : run()
-  if (source === 'app' && isOpen()) sync()
-  // The design system can change with no project open.
-  notify()
+  // What the app only looks up changes nothing: telling of it would have every tab read again.
+  if (source === 'mcp' || !onlyReads(name)) {
+    if (source === 'app' && isOpen()) sync()
+    // The design system can change with no project open.
+    notify()
+  }
   return result ?? null
 }

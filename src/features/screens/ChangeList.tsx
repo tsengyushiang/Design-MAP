@@ -8,7 +8,7 @@ interface Props {
   onOpen: (index: number) => void
 }
 
-/** The screens and states that render differently after the last message that changed any. */
+/** The screens the last message that changed any has changed, or may have. */
 export function ChangeList({ state, change, onOpen }: Props) {
   const { t, i18n } = useTranslation()
   const { changes, error, screens, entries, visited } = change
@@ -26,16 +26,21 @@ export function ChangeList({ state, change, onOpen }: Props) {
         {!changes && !error && <p className="muted">{t('screens.comparing')}</p>}
         {changes && (
           <>
-            {!screens.length && !changes.failed && <p>{t('screens.noneChanged')}</p>}
+            {!screens.length && <p>{t('screens.noneChanged')}</p>}
             <ul>
-              {screens.map(({ screen, made, states }) => (
+              {screens.map(({ screen, made, what, states }) => (
                 <li key={screen}>
                   <h3 title={screen}>
                     {title(screen)}
                     {made && <span className="chip">{t('screens.newScreen')}</span>}
+                    {what.map((kind) => (
+                      <span key={kind} className="chip">
+                        {t(`screens.changedKind.${kind}`)}
+                      </span>
+                    ))}
                   </h3>
                   <ul>
-                    {states.map(({ name, added, same }) => {
+                    {states.map(({ name, added }) => {
                       const key = entryKey({ screen, name })
                       const seen = visited.has(key)
                       return (
@@ -46,9 +51,7 @@ export function ChangeList({ state, change, onOpen }: Props) {
                           >
                             <span aria-hidden="true">{seen ? '✓' : ''}</span>
                             {name || t('screens.defaultState')}
-                            {added && (
-                              <span className="chip">{t(same ? 'screens.newState' : 'screens.stateAdded')}</span>
-                            )}
+                            {added && <span className="chip">{t('screens.newState')}</span>}
                           </button>
                         </li>
                       )
@@ -58,7 +61,6 @@ export function ChangeList({ state, change, onOpen }: Props) {
               ))}
             </ul>
             <p className="muted">{t('screens.unchanged', { count: changes.unchanged })}</p>
-            {changes.failed > 0 && <p className="muted">{t('screens.notCompared', { count: changes.failed })}</p>}
           </>
         )}
       </div>

@@ -231,7 +231,7 @@ export function recordCall(
 export function amendCall(
   root: string,
   { record, time, tool }: ReturnType<typeof recordCall>,
-  seen: { size: number; ms: number; layout?: boolean },
+  seen: { size: number; ms: number },
 ) {
   const records = listPrompts(root)
   const call = records.find((r) => r.id === record)?.calls.findLast((c) => c.time === time && c.tool === tool)

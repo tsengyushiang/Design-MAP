@@ -48,8 +48,6 @@ spec:
               npm run typecheck
               npm test
               npm run build
-              # For the browser that measures layouts, which comes without Chinese letters.
-              for w in 400Regular 700Bold; do cp node_modules/@expo-google-fonts/noto-sans-tc/$w/*.ttf /fonts/; done
               npm prune --omit=dev
           env:
             - name: HOME
@@ -59,8 +57,6 @@ spec:
               mountPath: /source
             - name: app
               mountPath: /app
-            - name: fonts
-              mountPath: /fonts
       containers:
         - name: app
           image: node:24-slim
@@ -73,8 +69,6 @@ spec:
               value: /data
             - name: ALLOWED_HOSTS
               value: localhost
-            - name: BROWSER_URL
-              value: http://127.0.0.1:9222
           ports:
             - containerPort: 4310
           readinessProbe:
@@ -86,27 +80,7 @@ spec:
               mountPath: /app
             - name: data
               mountPath: /data
-        # Renders screens so that check_screens can measure them. It reaches no network: every
-        # request of a page is answered by the server.
-        - name: browser
-          image: chromedp/headless-shell:160.0.8195.45
-          command:
-            - /headless-shell/headless-shell
-            - --no-sandbox
-            - --disable-gpu
-            - --remote-debugging-port=9222
-            - --host-resolver-rules=MAP * ~NOTFOUND
-            - about:blank
-          resources:
-            limits:
-              memory: 512Mi
-          volumeMounts:
-            - name: fonts
-              mountPath: /usr/share/fonts/extra
-              readOnly: true
       volumes:
-        - name: fonts
-          emptyDir: {}
         - name: source
           configMap:
             name: source

@@ -94,24 +94,14 @@ position and takes it back after such a reload. Asked to, the script tells a sho
 page renders, which 「全部狀態」 compares with that of the page under `~before/`
 (`services/before.ts`).
 
-## Rendering on the server
+## Cost of following changes
 
-The server has no layout engine: `services/browser.ts` drives a headless Chromium beside it
-(`BROWSER_URL`) over the DevTools protocol, with no library, and opens at most 5 tabs at a time
-over all requests. `services/layout.ts` measures layouts with it, and `services/changes.ts`
-(`GET /api/changes`) compares the print of each screen and state with that under `~before/`,
-keeping the answer until a file differs. Asked for
-detail, the preview's print names each element (by ID and repeated item, or its place under one),
-and `differing` in that service picks those to frame; the app hands their keys back to the preview. What measuring finds are codes with numbers and names
-(`shared/layout.ts`): agents get them in English, the app translates them, and
-`services/layoutResults.ts` keeps them for as long as the screen is as measured. Every request of a page is intercepted
-and answered by the server's own preview code, and the browser resolves no host name, so the
-project's scripts reach nothing. `preview/measure.ts` runs in the page: it measures the page as it
-loaded, then changes it (long text, sent entries, copied rows) and measures again, with navigations
-aborted so that the page stays. `services/coverage.ts` names what a screen has to show beside how
-it starts and asks each state's page for it. A declared state is told to the preview by the query
-and hash of `shared/state.ts`; its sample storage lives in that page only. `lib/plain.ts` reads
-pages without the generated attributes and puts them back after an edit written so.
+The server renders nothing: there is no headless browser. The app reads the state at most every 2
+seconds however many changes are told (every 15 in a hidden tab), and what it only looks up
+(`list_`, `get_` and the like, but not `get_prompt`) syncs nothing, tells no tab and returns no
+state. What the last message changed (`GET /api/changes`, `services/changes.ts`) is told by
+comparing the files with those kept under `.map/before/`. `lib/plain.ts` reads pages without the generated attributes and puts them back
+after an edit written so.
 
 ## Deployment
 
@@ -119,10 +109,7 @@ pages without the generated attributes and puts them back after an edit written 
 `localhost` (the app, and `/mcp` for agents). The source is handed over as a ConfigMap
 and built by an init container, so no image is built. That container also runs the type check and
 the tests: a failure fails the deployment. The volume is 1 Gi, there is one pod, and it is replaced
-rather than rolled, so an update interrupts for a moment. A second container, `browser`
-(`chromedp/headless-shell`, about 240 MB to download and 830 MB on disk, limited to 512 Mi of
-memory), renders screens for `check_screens` and for the list of what changed; the init container hands it Noto Sans TC, which the
-image lacks. `kubectl delete -f k8s.yaml` removes
+rather than rolled, so an update interrupts for a moment. `kubectl delete -f k8s.yaml` removes
 everything, data included: export what is to be kept first. `/healthz` answers the health check
 whatever the host name. A request body is at most 40 MB (an import file 200 MB).
 
@@ -136,7 +123,6 @@ Read in `server/config.ts` from the environment:
 | `HOST` | Address listened on | `127.0.0.1` |
 | `DATA_DIR` | Folder of projects and the design system | none: the system is in `~/.design-map/system` |
 | `ALLOWED_HOSTS` | Host names answered to, separated by commas | `127.0.0.1:<PORT>,localhost:<PORT>` |
-| `BROWSER_URL` | DevTools address of a headless browser for layout measuring | none: not measured |
 | `SEED_PROJECT` | The project whose design wins when the system is first made | none |
 
 ## Adding an operation

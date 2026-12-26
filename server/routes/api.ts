@@ -1,6 +1,6 @@
 import path from 'node:path'
 import express, { Router, type Request } from 'express'
-import { runAction } from '../actions/index.ts'
+import { onlyReads, runAction } from '../actions/index.ts'
 import { requireTrusted, requireTrustedFile } from '../middleware/security.ts'
 import { exportProject, restoreProject } from '../services/archive.ts'
 import { projectRoot } from '../services/project.ts'
@@ -25,10 +25,9 @@ apiRouter.get('/history', (req, res) => {
   scoped(header(req), () => res.json(isOpen() ? withFailures(current(), listPrompts(current())).slice(-100) : []))
 })
 
-/** The screens and states the last message changed, as they render. */
-apiRouter.get('/changes', async (req, res) => {
-  const root = scoped(header(req), () => (isOpen() ? current() : null))
-  res.json(root ? await changedScreens(root) : { screens: [], unchanged: 0, failed: 0 })
+/** The screens the last message changed, or may have. */
+apiRouter.get('/changes', (req, res) => {
+  scoped(header(req), () => res.json(isOpen() ? changedScreens(current()) : { screens: [], unchanged: 0 }))
 })
 
 apiRouter.get('/events', (_req, res) => {
@@ -66,6 +65,7 @@ apiRouter.post('/import', requireTrustedFile, file, (req, res) => {
 apiRouter.post('/:action', requireTrusted, (req, res) => {
   scoped(header(req), () => {
     const result = runAction(String(req.params.action), req.body, 'app')
-    res.json({ result, state: getState() })
+    const name = String(req.params.action)
+    res.json(onlyReads(name) ? { result } : { result, state: getState() })
   })
 })

@@ -1,7 +1,6 @@
 /** Data exchanged between the server and the web app. */
 import type { STEP_TYPES, TRIGGERS } from './constants.ts'
 import type { ErrorCode, ErrorParams } from './errors.ts'
-import type { Finding } from './layout.ts'
 
 export interface Token {
   /** The design system's value, where a project has one of its own. Empty when the system has none. */
@@ -201,46 +200,30 @@ export interface LastChange {
   states: Record<string, string[]>
 }
 
-/** One thing measuring told of a screen, and the states it shows in: '' is as it starts. */
-export interface LayoutProblem extends Finding {
-  states: string[]
-}
-
-/** One state that renders differently, or was declared anew; '' is the screen as it starts. */
+/** One state to open of a changed screen; '' is the screen as it starts. */
 export interface ChangedState {
   name: string
   /** The message declared it, on a screen there was before. */
   added?: boolean
-  /** It was declared, and shows nothing that was not there. */
-  same?: boolean
-  /** Keys of the elements that render differently, as the preview names them. */
+  /** IDs of the screen's elements that the message added or changed. */
   elements?: string[]
 }
 
-/** The screens and states that render differently than before the last message that changed any. */
+/** What of a screen changed. `shared`: a file it shares did, so it may look different. */
+export type ChangeKind = 'content' | 'style' | 'script' | 'shared'
+
+/** The screens that the last message changed, or may have, told from the files. */
 export interface Changes {
   /** When that message was sent, and what its agent said it did. */
   time?: string
   summary?: string
   /** `made`: the message made the screen. */
-  screens: { screen: string; made?: boolean; states: ChangedState[] }[]
+  screens: { screen: string; made?: boolean; what: ChangeKind[]; states: ChangedState[] }[]
   unchanged: number
-  /** Could not be rendered. */
-  failed: number
-}
-
-/** A hidden element, or a text of its script, that no declared state of a screen shows. */
-export interface Uncovered {
-  kind: 'element' | 'text'
-  name: string
 }
 
 export interface State {
-  /** Screen name to what no state of it shows, as measured of it as it is now. */
-  uncovered: Record<string, Uncovered[]>
   lastChange?: LastChange
-  /** Screen name to the layout problems measured on it as it is now. */
-  layout: Record<string, LayoutProblem[]>
   /** Screens of the open project that do not follow the design system. */
   violations: Record<string, Problem[]>
   /** Differ whenever a file of the project, or of the design system, does. */
@@ -323,8 +306,6 @@ export interface ToolCall {
   narrowed?: boolean
   /** How long the agent waited, in milliseconds. */
   ms?: number
-  /** The layout of the screens was measured. */
-  layout?: boolean
   /** Set on a report of one part, with more of the message to follow. */
   more?: boolean
   /** IDs of the screen elements the call added or changed. */
@@ -354,7 +335,6 @@ export interface ActivityCall {
   size?: number
   narrowed?: boolean
   ms?: number
-  layout?: boolean
   /** The record of the message it was made for. */
   message: string
   /** The message itself, and what it answered. */

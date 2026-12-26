@@ -100,7 +100,7 @@ report_done({ "project": "threads", "turn": "3bead0e7",
 | Reuse UI | `create_component`, `insert_component` |
 | Record steps between screens | `add_interaction` |
 | Declare states of a screen | `set_states` |
-| Check | `check_screens` (`layout: true` measures the layout) |
+| Check | `check_screens` (files only: nothing is rendered) |
 
 - Writes return `warnings`: fix them.
 - **No overwriting of others' changes**: replacing a whole file that changed since the message last

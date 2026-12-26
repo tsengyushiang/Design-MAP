@@ -9,13 +9,11 @@ import { ChangeBar, ChangeList } from './ChangeList.tsx'
 import { Commenting } from './Commenting.tsx'
 import { useComponentMarks } from './componentMarks.ts'
 import { FirstHint } from './FirstHint.tsx'
-import { LayoutProblems } from './LayoutProblems.tsx'
 import { renamed } from './renamed.ts'
 import { ScreenList } from './ScreenList.tsx'
 import { Stage } from './Stage.tsx'
 import { StateBoard } from './StateBoard.tsx'
 import { useStepMarks } from './stepText.ts'
-import { UncoveredList } from './UncoveredList.tsx'
 import { useLastChange } from './useLastChange.ts'
 import { useStates } from './useStates.ts'
 import { useMarking } from './useMarking.ts'
@@ -177,12 +175,6 @@ export function ScreensPage({ state, act }: PageProps) {
             <>
               <ChangeBar change={change} onOpen={openChange} />
               <Violations key={active.id} problems={state.violations[active.id] ?? []} />
-              <LayoutProblems
-                key={`layout ${active.id}`}
-                problems={state.layout[active.id] ?? []}
-                onShow={(name) => views.showView(active.id, name)}
-              />
-              <UncoveredList key={`uncovered ${active.id}`} items={state.uncovered[active.id] ?? []} />
             </>
           }
         />

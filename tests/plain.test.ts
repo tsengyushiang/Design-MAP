@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { allElements, attr } from '../server/lib/html.ts'
 import { plain, replaceInPage } from '../server/lib/plain.ts'
-import { assignedTexts, uncovered } from '../server/services/coverage.ts'
 import { stateQuery } from '../shared/state.ts'
 
 const PAGE = `<!doctype html>
@@ -88,29 +87,6 @@ test('refuses what is there twice as read, and IDs that are not there', () => {
   assert.throws(() => edit('<li>Nine</li>', ''), { code: 'editNotFound' })
   const windows = PAGE.replaceAll('\n', '\r\n')
   assert.deepEqual(held(edit('<li>One</li>\n      <li>Two', '<li>1</li>\n      <li>2', windows)), held(PAGE))
-})
-
-test('finds the texts a script writes whole, and tells which no state showed', () => {
-  const script = `a.textContent = '確定刪除？'
-    b.addEventListener('click', function () { b.textContent = '已複製連結' })
-    c.textContent = on ? 'Follow' : "Following"
-    d.textContent = '✕'
-    e.textContent = 'Hello ' + name
-    f.textContent = names[0]
-    if (g.textContent === 'no') {}`
-  const texts = assignedTexts(script)
-  assert.deepEqual(texts, ['確定刪除？', '已複製連結', 'Follow', 'Following'])
-  const hidden = [
-    { id: 'outer', name: 'Sheet', inside: [] },
-    { id: 'inner', name: 'Error', inside: ['outer'] },
-  ]
-  assert.deepEqual(uncovered({ hidden, texts }, [{ ids: [], texts: texts.slice(1) }]), [
-    { kind: 'element', name: 'Sheet' },
-    { kind: 'text', name: '確定刪除？' },
-  ])
-  assert.deepEqual(uncovered({ hidden, texts: [] }, [{ ids: ['outer'], texts: [] }]), [
-    { kind: 'element', name: 'Error' },
-  ])
 })
 
 test('puts the sample data of a state in the query and its hash after it', () => {

@@ -539,38 +539,6 @@ const bridge = () => {
       ' ',
     )
 
-  /**
-   * Names every element of the page the same way in one version of it as in another: by its ID and
-   * repeated item, and what a script made without one by its place under the nearest that has.
-   */
-  const keys = () => {
-    const found = new Map<Element, string>()
-    const taken = new Map<string, number>()
-    const walk = (parent: Element, under: string) => {
-      const tags = new Map<string, number>()
-      for (const el of parent.children) {
-        if (el.matches('script, style, .map-marker, .map-note')) continue
-        const id = el.getAttribute('data-map-id')
-        let key: string
-        if (id) {
-          const name = `${id}@${el.closest('[data-map-item]')?.getAttribute('data-map-item') ?? ''}`
-          const n = taken.get(name) ?? 0
-          taken.set(name, n + 1)
-          key = `${name}#${n}`
-        } else {
-          const n = tags.get(el.tagName) ?? 0
-          tags.set(el.tagName, n + 1)
-          key = `${under}>${el.tagName}${n}`
-        }
-        found.set(el, key)
-        walk(el, key)
-      }
-    }
-    found.set(document.body, 'body')
-    walk(document.body, 'body')
-    return found
-  }
-
   const digest = (value: unknown) => {
     // Addresses of the page as it was differ only by where they are served from.
     const all = JSON.stringify(value).replaceAll('~before/', '')
@@ -579,11 +547,8 @@ const bridge = () => {
     return `${all.length}:${hash}`
   }
 
-  /**
-   * The page as it renders, in a few letters, and whether it shows any of the files named. With
-   * `detail`, the same of each element, so that two versions tell which differ.
-   */
-  const fingerprint = async (files: string[], detail: boolean) => {
+  /** The page as it renders, in a few letters, and whether it shows any of the files named. */
+  const fingerprint = async (files: string[]) => {
     await settled
     if (document.readyState !== 'complete') await new Promise((done) => addEventListener('load', done, { once: true }))
     await document.fonts.ready
@@ -598,8 +563,6 @@ const bridge = () => {
       }
     }
     const seen: unknown[] = []
-    const items: string[][] = []
-    const named = detail ? keys() : undefined
     for (const el of [document.documentElement, document.body, ...document.body.querySelectorAll('*')]) {
       if (el.matches('script, style, .map-marker, .map-note') || !el.getClientRects().length) continue
       const { x, y, width, height } = el.getBoundingClientRect()
@@ -615,17 +578,10 @@ const bridge = () => {
           looks.push(style.content, ...LOOKS.map((n) => style.getPropertyValue(n)))
       }
       seen.push([x + scrollX, y + scrollY, width, height].map(Math.round), content, looks)
-      const key = named?.get(el)
-      if (!key) continue
-      const parent = el === document.body ? '' : named!.get(el.parentElement!)!
-      const around = el.parentElement!.getBoundingClientRect()
-      const at = [x - around.x, y - around.y, width, height].map(Math.round)
-      // The size of what holds others follows from them.
-      items.push([key, parent, digest(content), digest([looks, el.children.length ? 0 : at.slice(2)]), String(at)])
     }
     const all = JSON.stringify(seen)
     const uses = files.some((file) => all.includes(encodeURI(file.slice(file.lastIndexOf('/') + 1))))
-    send({ type: 'print', print: digest(seen), uses, ...(detail && { items }) })
+    send({ type: 'print', print: digest(seen), uses })
   }
 
   /** Brings the first element framed as changed into view, once the state is reached. */
@@ -661,10 +617,7 @@ const bridge = () => {
       el.setAttribute('hidden', '')
     }
     for (const id of (config.changed as string[]) ?? []) byId(id)?.setAttribute('data-map-changed', '')
-    const differing = new Set((config.changes as string[]) ?? [])
-    if (differing.size) {
-      for (const [el, key] of keys()) if (differing.has(key)) el.setAttribute('data-map-changed', '')
-    }
+    for (const id of (config.changes as string[]) ?? []) byId(id)?.setAttribute('data-map-changed', '')
     for (const at of (config.picked as At[]) ?? []) find(at)?.setAttribute('data-map-picked', '')
     const selected = config.selected ? find(config.selected as At) : null
     if (selected) {
@@ -768,7 +721,7 @@ const bridge = () => {
     config = event.data
     if (config.print && !printed) {
       printed = true
-      void fingerprint(config.print as string[], !!config.detail)
+      void fingerprint(config.print as string[])
     }
     const changes = JSON.stringify(config.changes ?? '')
     if (changes !== shownChange) {
@@ -790,8 +743,6 @@ const bridge = () => {
   addEventListener('DOMContentLoaded', () => {
     // Once, after the scripts of the project have run: the page can be used from there.
     if (state) settled = enter(state)
-    // For the browser that measures the layout, which has no app to tell it.
-    host.mapSettled = settled
     // A component's demo page shows one variant, which is what elements in it are found by.
     const variant = query.get('variant')
     // Dots behind a component tell it apart from the page it happens to be on.

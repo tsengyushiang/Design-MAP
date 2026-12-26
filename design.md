@@ -311,21 +311,21 @@ and writes, on the cards the picked screen leads to, the letters of its steps. A
   is marked without a before. For this only the files that message changed are kept, as they were
   (`.map/before/`, replaced by the next such message, left out of downloads); nothing is restored
   from them.
-  When there is such a message, 「上次改動」 heads the list of screens. It lists every screen and state
-  of the project that renders differently since, screens without declared states too, by the same
-  comparison (made by the server's browser, so it takes some seconds and differs where the fonts
-  do); a click opens that screen in that state. What did not change is only counted, and nothing is
-  shown side by side.
+  When there is such a message, 「上次改動」 heads the list of screens. It is told from the files
+  alone, nothing is rendered for it: each screen the message made, changed or declared a state on,
+  and each that uses a shared file it changed (by the names in the screen's files and the style
+  sheets and scripts they link). A screen is marked with what changed: 內容 (its HTML), 樣式, 行為
+  (its own CSS or script) or 可能受影響 (only that a shared file did: whether it looks different is
+  not known). The other screens are only counted. Which state a change shows in is not told: listed
+  are the screen as it starts and the states declared anew (「新狀態」).
   The list is headed by the message's time and what its agent reported done. Screens are in the
-  order of the list of screens, their states indented below; a screen the message made is marked
-  「新畫面」 once. A state it declared on an older screen is 「新增」 when it shows something the screen
-  did not have, else 「新狀態」. On an opened entry, the elements that render differently are framed
-  (new ones, those whose words or looks changed, and what held a removed one; where only places
-  differ, those that moved) and the first is scrolled into view. A declared state is compared with
-  the same clicks on the page as it was, so that what CSS or a script changed is found too. Above
-  the preview a bar says 「上次改動 3/11」 with previous, next and back to the list, until a screen is
-  chosen elsewhere or a file changes; entries opened are ticked. The menu lists the screen's states, and the button names the one shown. A state is reached anew at every load; a comment
-  keeps its name, and showing the comment brings the state back.
+  order of the list of screens; a screen the message made is marked 「新畫面」 once. A click opens
+  the screen; the elements added or changed in its HTML, and what held a removed one, are framed and
+  the first is scrolled into view. A change of looks alone frames nothing. Above the preview a bar
+  says 「上次改動 3/11」 with previous, next and back to the list, until a screen is chosen elsewhere
+  or a file changes; entries opened are ticked. The menu lists the screen's states, and the button
+  names the one shown. A state is reached anew at every load; a comment keeps its name, and showing
+  the comment brings the state back.
 - Mobile, tablet and desktop are three icon buttons at the top left of the preview, in the row of the
   switches; their tooltips name the device and its width (390, 768, 1440).
 - Share (an icon at the right of the project tabs) opens a window with the download and a link
@@ -565,35 +565,5 @@ index, unless the import brings its own.
   paths and references, things only a server can run, what lies outside the platform, steps that point
   at nothing and links or dialog openers without a step; for components their keys and paths; for the
   specification broken links, screens no page links to and words to avoid.
-- `check_screens` with `layout: true` also renders each screen, as it starts and in each declared
-  state, 390 px wide in a headless browser of the server, and tells in words and pixels of: a field
-  narrower than a button in the same container, a gap or overlap between fixed bars and the nav,
-  content a fixed bar hides even when scrolled to the end, and buttons with no space between them.
-  Elements are named by key or ID. Each page is then tried with more in it: long words without a
-  space typed into its fields, 30 entries sent with its forms, and 8 more rows of its lists with 40
-  such characters; it tells of a page or panel that starts scrolling sideways (rows meant to be
-  swiped are left out) and of a newest entry that is not in view. Over the whole project it also
-  tells of the header component, the back button or the nav being elsewhere on some screens than on
-  most. `screen` measures one screen, without that comparison; one call measures at most 100, up
-  to 5 at a time (a cap over all calls, so that calls made together wait their turn). No
-  screenshot is taken. While a page is tried with more in it, it is kept from leaving (as a form
-  that publishes and opens another screen would). The run also lists what no declared state shows:
-  elements of the page that start `hidden` (not those that only hold a component's words,
-  `data-map-prop`), and texts the screen's own script assigns whole to `textContent` or
-  `innerText`, one literal or one of two. Texts built from parts, set in other ways or by a
-  component's script are not looked for. It is told only of screens of which every state was
-  measured. The app shows the same, closed and grey above the preview, as 「未涵蓋 N」 with a name
-  each, for as long as the screen is as measured. A run is
-  kept with all its text and time, marked as one; a screen that could not be measured is listed with
-  the failed calls. Fonts of the server
-  differ a little from a person's, so widths of text may too.
-- The app shows what was measured: a small ruler mark on a screen with problems in the list, and
-  above its preview a closed line 「版面問題」 which opens to each problem in the app's language, the
-  elements named by key or ID, with a button per state it shows in that brings the screen to it.
-  Only the last measuring of each screen is kept (`.map/layout.json`, left out of downloads), with
-  what the screen was made of then: its own files, the shared ones and its declared states. Once any
-  of these differs, nothing is told of that screen until it is measured again. What comes of
-  comparing screens goes once any screen differs. The app itself does not measure.
-
 ### Shared with Review
 Element IDs, file storage, download and safety rules follow [review.md](review.md).

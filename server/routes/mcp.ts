@@ -1,14 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { Router } from 'express'
 import { z } from 'zod'
-import { actions, noteFailure, projectArgument, runAction, PROJECT_OPTIONAL, type Amend } from '../actions/index.ts'
+import { actions, projectArgument, runAction, PROJECT_OPTIONAL, type Amend } from '../actions/index.ts'
 import { requireTrusted } from '../middleware/security.ts'
 import { AppError } from '../lib/errors.ts'
 import { isProject, projectRoot } from '../services/project.ts'
 import { config } from '../config.ts'
 import { announce } from '../services/comments.ts'
-import { measureLayout } from '../services/layout.ts'
-import { notify } from '../services/workspace.ts'
 import { turnOf } from '../services/turns.ts'
 import { RULES } from '../services/templates.ts'
 
@@ -152,33 +150,6 @@ export function handleMcp({ id, method, params }: Message): object | null {
   return { jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found' } }
 }
 
-/**
- * The layout report of check_screens, which takes a browser and time: added here, after the rest of
- * the answer, so that every other call stays in one go.
- */
-export async function withLayout({ params }: Message, reply: object): Promise<object> {
-  const args = (params?.arguments ?? {}) as { layout?: unknown; project?: unknown; screen?: string }
-  const { result } = reply as { result?: { isError?: boolean; content: { type: string; text: string }[] } }
-  // A client with an earlier list of the tools sends true as text.
-  if (params?.name !== 'check_screens' || String(args.layout) !== 'true' || !result || result.isError) return reply
-  let text: string
-  let failed: string | undefined
-  try {
-    ;({ text, failed } = await measureLayout(args.project as string, args.screen))
-  } catch (error) {
-    if (!(error instanceof AppError)) console.error(error)
-    failed = error instanceof AppError ? error.message : 'the browser could not be reached'
-    text = `Layout: ${failed}`
-  }
-  result.content.splice(1, 0, { type: 'text', text })
-  const call = open.get(reply)
-  call?.amend({ size: length(result.content), ms: Math.round(performance.now() - call.started), layout: true })
-  if (failed) noteFailure('check_screens', params.arguments, failed)
-  // The app shows what was found.
-  notify()
-  return reply
-}
-
 /** Which tools there are and what they take, in a few letters. */
 const toolsNow = () => createHash('sha1').update(JSON.stringify(tools())).digest('hex').slice(0, 12)
 
@@ -201,11 +172,10 @@ export function outdated(session: string | undefined, method: string | undefined
 
 export const mcpRouter = Router()
 
-mcpRouter.post('/', requireTrusted, async (req, res) => {
+mcpRouter.post('/', requireTrusted, (req, res) => {
   const message = req.body as Message
-  let reply = handleMcp(message)
+  const reply = handleMcp(message)
   if (!reply) return void res.status(202).end()
-  reply = await withLayout(message, reply)
   if (message.method === 'initialize') res.set('mcp-session-id', newSession())
   // There is no stream to push on: the news goes ahead of the answer, in a stream of this request.
   else if (req.get('accept')?.includes('text/event-stream') && outdated(req.get('mcp-session-id'), message.method)) {

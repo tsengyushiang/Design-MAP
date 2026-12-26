@@ -151,9 +151,8 @@ export const systemActions = {
   ),
 
   check_screens: define(
-    'Everything wrong with the open project: its copy of the design system, keys, relative paths, missing files, steps and comments that point at nothing. layout: true also renders each screen and declared state at phone width and tells, in pixels, of a field narrower than a button beside it, gaps or overlaps between fixed bars and the nav, content hidden behind them and buttons with no space between. It also tries each page with more in it (long words, entries sent with its forms, more list rows: sideways scrolling, a newest entry out of view) and compares where header, back button and nav are between screens. It also lists what no declared state shows: elements that start hidden and texts the script of a screen writes. screen measures that one only, without the comparing',
-    // The measuring takes time and a browser: the MCP route adds it to the answer.
-    { layout: z.boolean().optional(), screen: optional },
+    'Everything wrong with the open project: its copy of the design system, keys, relative paths, missing files, steps and comments that point at nothing.',
+    {},
     () =>
       Object.fromEntries(
         Object.entries(checkProject(current(), current())).map(([name, problems]) => [

@@ -1525,11 +1525,7 @@ button.more[aria-expanded='true']::after {
   }
 }
 
-/* What measuring and comparing told, each state a small button to it. */
-.layout-mark {
-  color: #d97706;
-  margin-left: var(--ui-1);
-}
+/* What comparing told, each state a small button to it. */
 .in-state {
   margin-left: var(--ui-1);
   border: 0;
@@ -1581,20 +1577,4 @@ button.more[aria-expanded='true']::after {
   align-items: center;
   gap: var(--ui-1);
   font-size: var(--ui-text-sm);
-}
-.layout-problems {
-  border-color: var(--ui-amber-200);
-  background: var(--ui-amber-50);
-}
-.layout-problems .in-state {
-  min-height: 20px;
-  box-shadow: none;
-}
-
-.uncovered {
-  width: 100%;
-  max-height: 25%;
-  overflow: auto;
-  color: var(--ui-slate-500);
-  font-size: var(--ui-text-xs);
 }

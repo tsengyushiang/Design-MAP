@@ -17,7 +17,7 @@ import type {
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'map-mcp-'))
 process.env.DATA_DIR = data
 const { runAction } = await import('../server/actions/index.ts')
-const { handleMcp, newSession, outdated, withLayout } = await import('../server/routes/mcp.ts')
+const { handleMcp, newSession, outdated } = await import('../server/routes/mcp.ts')
 const { servePreview } = await import('../server/routes/preview.ts')
 const { getState, prepareSystem, viewing } = await import('../server/services/workspace.ts')
 const { listPrompts } = await import('../server/services/prompts.ts')
@@ -1088,7 +1088,6 @@ test('puts a copy where it is asked for', () => {
   assert.throws(() => put({ attributes: { style: 'x' } }), { code: 'invalidInput' })
   at('update_file', { file: home, content: page('<main><section id="s" hidden><h2>Requests</h2></section></main>') })
   runAction('open_project', { path: 'placed' }, 'app')
-  assert.equal(getState().uncovered.home, undefined)
   runAction('open_project', { path: 'shop' }, 'app')
 })
 
@@ -1180,19 +1179,6 @@ test('keeps how the screens were before the last message that changed them', () 
   assert.match(served(`~p/shown/~before/${file}`), /green/)
 })
 
-const asked = (params: { name: string; arguments: object }) => ({
-  ...params,
-  arguments: { prompt: '量版面', replyingTo: '', ...params.arguments },
-})
-
-test('tells with check_screens when there is no browser to measure the layout', async () => {
-  const params = { name: 'check_screens', arguments: { project: 'shop', layout: 'true' } }
-  const message = { id: 9, method: 'tools/call', params }
-  const reply = await withLayout(message, handleMcp({ ...message, params: asked(params) })!)
-  const { content } = (reply as { result: { content: { text: string }[] } }).result
-  assert.match(content[1].text, /no browser/)
-})
-
 test('joins states to those of a screen, and drops them by name', () => {
   agent('create_project', { path: 'joined' })
   const at = (args: object) =>
@@ -1203,20 +1189,6 @@ test('joins states to those of a screen, and drops them by name', () => {
   const replaced = at({ states: [{ name: 'd' }] })
   assert.deepEqual([replaced.states, replaced.removed], [['d'], ['a', 'c']])
   assert.throws(() => at({}), { code: 'invalidInput' })
-})
-
-test('keeps a call as the agent got it, and a layout that was not measured as a failure', async () => {
-  const params = { name: 'check_screens', arguments: { project: 'joined', layout: true } }
-  const message = { id: 10, method: 'tools/call', params: asked(params) }
-  const answer = await withLayout(message, handleMcp(message)!)
-  const { content } = (answer as { result: { content: { text: string }[] } }).result
-  runAction('open_project', { path: 'joined' }, 'app')
-  const call = (runAction('get_activity', {}, 'app') as ActivityCall[]).findLast((c) => c.tool === 'check_screens')!
-  assert.deepEqual([call.size, call.layout], [content.reduce((sum, c) => sum + c.text.length, 0), true])
-  assert.equal(typeof call.ms, 'number')
-  const failures = runAction('get_failures', {}, 'app') as ActivityFailure[]
-  assert.match(failures.at(-1)!.error, /Layout not measured: .*no browser/)
-  runAction('open_project', { path: 'shop' }, 'app')
 })
 
 test('reads pages without the IDs, several at once, and edits them keeping the IDs', () => {

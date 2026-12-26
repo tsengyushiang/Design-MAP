@@ -1,30 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { differing, type Item } from '../server/services/changes.ts'
+import { changedElements } from '../server/services/changes.ts'
 
-const item = (key: string, parent: string, content = 'c', looks = 'l', place = '0'): Item => [
-  key,
-  parent,
-  content,
-  looks,
-  place,
-]
-const page = [item('body', ''), item('list', 'body'), item('a', 'list'), item('b', 'list')]
+const page = (body: string) => `<!doctype html><html><head></head><body data-map-id="body">${body}</body></html>`
+const el = (id: string, inside = '') => `<div data-map-id="${id}">${inside}</div>`
+const list = el('list', el('a', 'one') + el('b', 'two'))
 
 test('names new elements and not what is inside them', () => {
-  const now = [...page, item('card', 'body'), item('words', 'card')]
-  assert.deepEqual(differing(page, now), ['card'])
+  const now = page(list + el('card', el('words', el('deep', 'x'))))
+  assert.deepEqual(changedElements(page(list), now), ['card'])
 })
 
-test('names what looks or reads differently, and what takes on the looks of one around it with that one', () => {
-  const restyled = [page[0], item('list', 'body', 'c', 'green'), item('a', 'list', 'c', 'green'), page[3]]
-  assert.deepEqual(differing(page, restyled), ['list'])
-  const reworded = [page[0], item('list', 'body', 'c', 'green'), item('a', 'list', 'new'), page[3]]
-  assert.deepEqual(differing(page, reworded), ['list', 'a'])
-})
-
-test('names what held a removed element, and what moved when nothing else differs', () => {
-  assert.deepEqual(differing(page, page.slice(0, 3)), ['list'])
-  assert.deepEqual(differing(page, [...page.slice(0, 3), item('b', 'list', 'c', 'l', '9')]), ['b'])
-  assert.deepEqual(differing(page, page), [])
+test('names what reads differently and what held a removed element', () => {
+  assert.deepEqual(changedElements(page(list), page(list.replace('one', 'new'))), ['a'])
+  assert.deepEqual(changedElements(page(list), page(el('list', el('a', 'one')))), ['list'])
+  assert.deepEqual(changedElements(page(list), page(list)), [])
 })

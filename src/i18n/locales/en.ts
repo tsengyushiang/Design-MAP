@@ -1,16 +1,7 @@
 import { ERRORS } from '../../../shared/errors.ts'
-import { LAYOUT_TEXT } from '../../../shared/layout.ts'
 
 export const en = {
   errors: ERRORS,
-  layout: {
-    ...LAYOUT_TEXT,
-    title: 'Layout problems ({{count}})',
-    mark: 'Layout problems',
-    'kind-header': 'header',
-    'kind-back button': 'back button',
-    'kind-nav': 'navigation',
-  },
   app: {
     deleteProject: 'Delete “{{name}}”',
     confirmDeleteProject:
@@ -77,7 +68,6 @@ export const en = {
     narrowed: 'Part only',
     slowest: 'Slowest calls',
     seconds: '{{value}} s',
-    layout: 'Layout',
     byFile: 'Most changed files',
     messages: 'Messages',
     calls: 'Tool calls',
@@ -149,16 +139,14 @@ export const en = {
     before: 'Before',
     lastChange: 'Last change',
     comparing: 'Comparing…',
-    stateAdded: 'New',
+    changedKind: { content: 'Content', style: 'Style', script: 'Behaviour', shared: 'May be affected' },
     unchanged: 'Unchanged: {{count}}',
-    noneChanged: 'Nothing looks different',
-    uncovered: 'Not covered {{count}}',
+    noneChanged: 'No screen changed',
     newScreen: 'New screen',
     newState: 'New state',
     previous: 'Previous',
     next: 'Next',
     backToList: 'List',
-    notCompared: 'Not compared: {{count}}',
     states: 'Screen states ({{count}})',
     notOnScreen: 'Not on screen right now. Show it to get back there.',
     inaccurate: 'This location may be inaccurate (the element has no key).',

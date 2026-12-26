@@ -1,7 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import type { State } from '../../../shared/types.ts'
 import { FolderTree } from '../../components/FolderTree.tsx'
-import { Icon } from '../../components/Icon.tsx'
 import { ChangedCount, ChangedMark } from './ChangedMark.tsx'
 import { useChanged } from './useChanged.ts'
 
@@ -52,11 +51,6 @@ export function ScreenList({ state, active, onOpen, listing, onList }: Props) {
               {shared.has(s.title) ? `${s.title} (${s.id})` : s.title}
               {changed(`features/${s.id}/`) && <ChangedMark />}
               {state.violations[s.id] && <span title={t('system.violationsMark')}> ⚠</span>}
-              {state.layout[s.id] && (
-                <span className="layout-mark" role="img" title={t('layout.mark')} aria-label={t('layout.mark')}>
-                  <Icon name="ruler" />
-                </span>
-              )}
               {unresolved(s.id) > 0 && (
                 <span className="badge" title={t('screens.unresolvedCount', { count: unresolved(s.id) })}>
                   {unresolved(s.id)}
