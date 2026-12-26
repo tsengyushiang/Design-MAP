@@ -10,7 +10,7 @@ interface Props {
 
 /** Where agents got stuck. */
 export function Failures({ rows, selected, onSelect }: Props) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   if (!rows.length) return null
   return (
     <figure className="chart-card">
@@ -30,6 +30,9 @@ export function Failures({ rows, selected, onSelect }: Props) {
               </span>
               <span className="error">{r.error}</span>
               <span className="from">{r.prompt}</span>
+              <time dateTime={r.time}>
+                {new Date(r.time).toLocaleString(i18n.language, { dateStyle: 'short', timeStyle: 'short' })}
+              </time>
             </button>
           </li>
         ))}

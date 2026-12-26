@@ -1,6 +1,7 @@
 /** Data exchanged between the server and the web app. */
 import type { STEP_TYPES, TRIGGERS } from './constants.ts'
 import type { ErrorCode, ErrorParams } from './errors.ts'
+import type { Finding } from './layout.ts'
 
 export interface Token {
   /** The design system's value, where a project has one of its own. Empty when the system has none. */
@@ -92,6 +93,22 @@ export interface SiteMap {
   start: string
   screens: Screen[]
   interactions: Interaction[]
+  /** Screen name to the states declared for it. */
+  states?: Record<string, ScreenState[]>
+}
+
+/** A way a screen can look. Elements are named by key, ID or "key[item]". */
+export interface ScreenState {
+  name: string
+  /** Sample of what the page stores, in place of what it has stored, for this state alone. */
+  storage?: Record<string, unknown>
+  /** Follows the address of the page, as "#mine". */
+  hash?: string
+  /** Done in this order from a fresh page: a name is clicked, or a field is typed into. */
+  click?: (string | { fill: string; value: string })[]
+  /** Then these are taken out of sight, and these brought into it. */
+  hide?: string[]
+  show?: string[]
 }
 
 /** How a screen was brought into the state a comment is about. */
@@ -121,6 +138,8 @@ export interface Comment {
   whole?: boolean
   /** A step of the usage guide the comment is about. */
   step?: string
+  /** The declared state the screen was shown in. */
+  view?: string
   component?: string
   variant?: string
   /** `default`, or the held states, separated by spaces. */
@@ -174,9 +193,54 @@ export interface SystemItem {
   words?: Record<string, string>
 }
 
+/** What the last message that changed how screens show did, for comparing before and after. */
+export interface LastChange {
+  /** File to whether it was there before; the others are as they were. */
+  files: Record<string, boolean>
+  /** Screen name to the states declared anew. */
+  states: Record<string, string[]>
+}
+
+/** One thing measuring told of a screen, and the states it shows in: '' is as it starts. */
+export interface LayoutProblem extends Finding {
+  states: string[]
+}
+
+/** One state that renders differently, or was declared anew; '' is the screen as it starts. */
+export interface ChangedState {
+  name: string
+  /** The message declared it, on a screen there was before. */
+  added?: boolean
+  /** It was declared, and shows nothing that was not there. */
+  same?: boolean
+  /** Keys of the elements that render differently, as the preview names them. */
+  elements?: string[]
+}
+
+/** The screens and states that render differently than before the last message that changed any. */
+export interface Changes {
+  /** When that message was sent, and what its agent said it did. */
+  time?: string
+  summary?: string
+  /** `made`: the message made the screen. */
+  screens: { screen: string; made?: boolean; states: ChangedState[] }[]
+  unchanged: number
+  /** Could not be rendered. */
+  failed: number
+}
+
+/** A hidden element, or a text of its script, that no declared state of a screen shows. */
+export interface Uncovered {
+  kind: 'element' | 'text'
+  name: string
+}
+
 export interface State {
-  /** Screen name to the elements on it that start hidden. */
-  hidden: Record<string, string[]>
+  /** Screen name to what no state of it shows, as measured of it as it is now. */
+  uncovered: Record<string, Uncovered[]>
+  lastChange?: LastChange
+  /** Screen name to the layout problems measured on it as it is now. */
+  layout: Record<string, LayoutProblem[]>
   /** Screens of the open project that do not follow the design system. */
   violations: Record<string, Problem[]>
   /** Differ whenever a file of the project, or of the design system, does. */
@@ -253,6 +317,18 @@ export interface ToolCall {
   /** The new name, when the call renamed the target. */
   to?: string
   files?: string[]
+  /** Characters the call returned. Calls of earlier releases have none. */
+  size?: number
+  /** A read asked for a part only. */
+  narrowed?: boolean
+  /** How long the agent waited, in milliseconds. */
+  ms?: number
+  /** The layout of the screens was measured. */
+  layout?: boolean
+  /** IDs of the screen elements the call added or changed. */
+  elements?: string[]
+  /** Screen states the call declared or changed. */
+  states?: string[]
   /** The comments that showed as implemented with this call. */
   comments?: string[]
   /** Set when the call was about the design system, with the files of it that changed. */
@@ -273,6 +349,10 @@ export interface Rename {
 /** A tool call as the charts count it. */
 export interface ActivityCall {
   time: string
+  size?: number
+  narrowed?: boolean
+  ms?: number
+  layout?: boolean
   /** The record of the message it was made for. */
   message: string
   /** The message itself, and what it answered. */

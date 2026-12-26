@@ -90,6 +90,7 @@ export interface NewComment {
   reference?: string
   refs?: CommentRef[]
   step?: string
+  view?: string
 }
 
 export function addComment(root: string, input: NewComment): Comment {
@@ -123,6 +124,7 @@ export function addComment(root: string, input: NewComment): Comment {
     elementText: whole ? '' : (input.text ?? (element && !inside ? textOf(element) : '')).slice(0, 60),
     ...(whole && { whole }),
     ...(input.step && { step: input.step }),
+    ...(input.view && { view: input.view }),
     state: checkState(input.state),
     ...(input.frozen && { frozen: input.frozen }),
     // A mark left by an earlier request of the same ID must not count.
@@ -270,7 +272,8 @@ function request(c: Comment, steps: Interaction[]): string {
     : ''
   const refs = (c.refs ?? []).map((r) => `\n[${r.label}] is data-map-id="${r.id}" in ${pageOf(r.screen)}`).join('')
   const match = c.reference ? `\nMatch the element: data-map-id="${c.reference}"` : ''
-  return `Request ${c.id} (viewport ${c.viewport})\n${about}${trail}\nChange: ${c.comment}${refs}${match}`
+  const view = c.view ? `\nScreen state: "${c.view}" (see set_states, get_map)` : ''
+  return `Request ${c.id} (viewport ${c.viewport})\n${about}${view}${trail}\nChange: ${c.comment}${refs}${match}`
 }
 
 const REMINDER = `Rules:

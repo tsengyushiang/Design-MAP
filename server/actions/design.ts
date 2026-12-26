@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { STEP_TYPES, TRIGGERS } from '../../shared/constants.ts'
+import type { Interaction } from '../../shared/types.ts'
 import { AppError } from '../lib/errors.ts'
 import { messages } from '../services/check.ts'
 import { createFeature } from '../services/files.ts'
@@ -26,6 +27,15 @@ const step = {
   description: optional.describe('The expected result, for a person following the steps'),
   notes: optional.describe('Notes from building or analysing'),
   order: z.number().optional(),
+}
+
+/** A step in one line: enough to tell it from the others and to name it. */
+function line(i: Interaction): string {
+  const element = i.elementText ? JSON.stringify(i.elementText) : i.key || i.element
+  const item = i.item ? ` [${i.item}]` : ''
+  const to = i.type === 'navigate' ? ` ${i.to}` : i.target ? ` ${i.target}` : ''
+  const more = [i.description, i.notes && `notes: ${i.notes}`, i.broken && 'broken']
+  return [`${i.id} ${i.from} ${element}${item} ${i.type}${to}`, ...more.filter(Boolean)].join(' | ')
 }
 
 const saved = ({ interaction, problems }: ReturnType<typeof map.saveInteraction>) => ({
@@ -100,14 +110,28 @@ export const designActions = {
     },
     agent,
   ),
+  set_states: define(
+    'Declare the states of a screen that people can open in the app, such as "empty" or "request thread"; the list replaces the earlier one ([] removes all) and the result names the removed. mode "merge" keeps the others: a same name is replaced, a new one added. remove: names to drop, keeping the rest. Each has a name and how to get there from a fresh page: click (done in this order, as a user would: a name clicks that element, {"fill": name, "value": text} types the text into that field; to submit, click the send button after it), then hide and show (elements hidden or unhidden, for what no click reaches). storage: sample data the page reads from localStorage, {key: value} (a value that is not text is stored as JSON); the state then starts with that and nothing else, keeps nothing and shares none with other screens. hash: the page is opened with it, as "#mine". Elements are named by data-map-key, data-map-id or "key[item]"; of several with a key, the visible one is clicked',
+    {
+      screen: text,
+      states: z.array(map.screenState).optional(),
+      mode: z.enum(['replace', 'merge']).optional(),
+      remove: z.array(text).optional(),
+    },
+    ({ screen, states, mode, remove }) => map.setStates(current(), screen, states, { mode, remove }),
+    agent,
+  ),
   set_start: define('Set the first screen', { name: text }, (a) => map.setStart(current(), a.name), agent),
 
   get_map: define(
-    'Screens and the steps of the usage guide, in order. broken marks a step that points at nothing. In a large project pass screen or group to get only those, with the steps leading to them',
-    { screen: optional, group: optional },
-    ({ screen, group }) => {
+    'Screens and the steps of the usage guide, in order. A step is one line: id, screen, element, [item], type, where it leads or what it opens, then | description, notes and broken (it points at nothing). screen, or detail: true, gives every field instead. screen or group gets only those, with the steps leading to them',
+    { screen: optional, group: optional, detail: z.boolean().optional() },
+    ({ screen, group, detail }, source) => {
       const all = map.describeElements(current(), map.readMap(current()))
-      if (!screen && !group) return all
+      // The app always takes the whole of each step.
+      const short = source === 'mcp' && !screen && !detail
+      const told = (steps: typeof all.interactions) => (short ? steps.map(line) : steps)
+      if (!screen && !group) return { ...all, interactions: told(all.interactions) }
       const screens = all.screens.filter(
         (s) => (!screen || s.id === screen) && (!group || s.group === group || s.group?.startsWith(`${group}/`)),
       )
@@ -116,7 +140,8 @@ export const designActions = {
       const interactions = all.interactions.filter((i) => ids.has(i.from))
       // The steps of other screens that lead here.
       const incoming = all.interactions.filter((i) => i.type === 'navigate' && ids.has(i.to) && !ids.has(i.from))
-      return { start: all.start, screens, interactions, incoming }
+      const states = Object.fromEntries(Object.entries(all.states ?? {}).filter(([id]) => ids.has(id)))
+      return { start: all.start, screens, interactions: told(interactions), incoming: told(incoming), states }
     },
     agent,
   ),

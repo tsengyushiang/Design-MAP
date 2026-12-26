@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { Node } from './tree.ts'
 
 interface Props {
@@ -7,10 +8,15 @@ interface Props {
   /** The row picked, which the others fade behind. */
   selected?: string
   onSelect: (node: Node) => void
+  /** Beside the title. */
+  actions?: ReactNode
 }
 
 /** Counts in a tree: each row with a bar and its number, a branch adding up what is under it. */
-export function TreeChart({ title, nodes, selected, onSelect }: Props) {
+export function TreeChart({ title, nodes, selected, onSelect, actions }: Props) {
+  const { t, i18n } = useTranslation()
+  const number = (value: number) => value.toLocaleString(i18n.language)
+  const sized = nodes.some((n) => n.average !== undefined)
   const [closed, setClosed] = useState<string[]>([])
   const most = Math.max(1, ...nodes.map((n) => n.count))
 
@@ -19,7 +25,7 @@ export function TreeChart({ title, nodes, selected, onSelect }: Props) {
       const open = !closed.includes(node.key)
       return (
         <li key={node.key}>
-          <div className={selected && node.key !== selected ? 'tree-row faded' : 'tree-row'}>
+          <div className={`tree-row${sized ? ' sized' : ''}${selected && node.key !== selected ? ' faded' : ''}`}>
             <span className="tree-name" style={{ paddingLeft: depth * 16 }}>
               {node.children ? (
                 <button
@@ -40,7 +46,10 @@ export function TreeChart({ title, nodes, selected, onSelect }: Props) {
             <span className="tree-bar">
               <span style={{ width: `${(node.count / most) * 100}%` }} />
             </span>
-            <span className="tree-count">{node.count}</span>
+            <span className="tree-count">
+              {number(node.count)}
+              {node.average !== undefined && <small> {t('stats.average', { value: number(node.average) })}</small>}
+            </span>
           </div>
           {node.children && open && <ul>{rows(node.children, depth + 1)}</ul>}
         </li>
@@ -49,7 +58,10 @@ export function TreeChart({ title, nodes, selected, onSelect }: Props) {
 
   return (
     <figure className="chart-card">
-      <figcaption>{title}</figcaption>
+      <figcaption>
+        {title}
+        {actions}
+      </figcaption>
       <ul className="count-tree">{rows(nodes, 0)}</ul>
     </figure>
   )

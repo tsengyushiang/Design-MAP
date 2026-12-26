@@ -146,6 +146,14 @@ export function itemOf(el: Element): string {
   return ''
 }
 
+/** The elements a name stands for: a data-map-id, a data-map-key, or "key[item]" for one repeated row. */
+export function named(elements: Element[], ref: string): Element[] {
+  const byId = elements.filter((e) => attr(e, 'data-map-id') === ref)
+  if (byId.length) return byId
+  const [, key, item] = /^([^[\]]+)\[([^\]]+)\]$/.exec(ref) ?? [ref, ref]
+  return elements.filter((e) => attr(e, 'data-map-key') === key && (item === undefined || itemOf(e) === item))
+}
+
 /** What names an element across rewrites: its key, inside its item. Empty without a key. */
 export function keyOf(el: Element): string {
   const key = attr(el, 'data-map-key')

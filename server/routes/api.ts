@@ -5,6 +5,7 @@ import { requireTrusted, requireTrustedFile } from '../middleware/security.ts'
 import { exportProject, restoreProject } from '../services/archive.ts'
 import { projectRoot } from '../services/project.ts'
 import { zipFolder } from '../services/delivery.ts'
+import { changedScreens } from '../services/changes.ts'
 import { config } from '../config.ts'
 import { listPrompts, systemRecords, withFailures } from '../services/prompts.ts'
 import { current, getState, isOpen, openProject, projectDirs, subscribe, viewing } from '../services/workspace.ts'
@@ -22,6 +23,12 @@ apiRouter.get('/history', (req, res) => {
   if (req.query.system !== undefined)
     return void res.json(systemRecords([config.systemDir, ...projectDirs()]).slice(-100))
   scoped(header(req), () => res.json(isOpen() ? withFailures(current(), listPrompts(current())).slice(-100) : []))
+})
+
+/** The screens and states the last message changed, as they render. */
+apiRouter.get('/changes', async (req, res) => {
+  const root = scoped(header(req), () => (isOpen() ? current() : null))
+  res.json(root ? await changedScreens(root) : { screens: [], unchanged: 0, failed: 0 })
 })
 
 apiRouter.get('/events', (_req, res) => {

@@ -113,9 +113,17 @@ export const systemActions = {
     agent,
   ),
   insert_component: define(
-    'Put a copy of a component on a screen, with its CSS and JS. words replaces its placeholder content: {"title": "…"} for the parts marked data-map-prop, or {"text": "…"} for a component that is one element. A value may be HTML; buttons it replaces must be kept in it (such as data-close). Returns the id the copy got (what opens it must use it) and the elements added with their keys. Keys are unique within a copy: copies share them, do not rename them; name an element by elementId',
-    { name: text, screen: text, variant: optional, words: z.record(z.string(), z.string()).optional() },
-    (a) => library.insertComponent(a.name, a.screen, a.variant, a.words),
+    'Put a copy of a component on a screen, with its CSS and JS. It goes at the end of <main>, or where into says (data-map-key, data-map-id or a CSS selector naming one element): position start or end (default) inside it, before or after beside it. attributes are set on the copy itself, such as data-map-item. words replaces its placeholder content: {"title": "…"} for the parts marked data-map-prop, or {"text": "…"} for a component that is one element. A value may be HTML (for an <img> it is its src); buttons it replaces must be kept in it (such as data-close). Returns the id the copy got (what opens it must use it) and the elements added with their keys. Keys are unique within a copy: copies share them, do not rename them; name an element by elementId',
+    {
+      name: text,
+      screen: text,
+      variant: optional,
+      words: z.record(z.string(), z.string()).optional(),
+      into: optional,
+      position: z.enum(['start', 'end', 'before', 'after']).optional(),
+      attributes: z.record(z.string(), z.string()).optional(),
+    },
+    ({ name, screen, ...given }) => library.insertComponent(name, screen, given),
     agent,
   ),
   update_component: define(
@@ -143,8 +151,9 @@ export const systemActions = {
   ),
 
   check_screens: define(
-    'Everything wrong with the open project: its copy of the design system, keys, relative paths, missing files, steps and comments that point at nothing',
-    {},
+    'Everything wrong with the open project: its copy of the design system, keys, relative paths, missing files, steps and comments that point at nothing. layout: true also renders each screen and declared state at phone width and tells, in pixels, of a field narrower than a button beside it, gaps or overlaps between fixed bars and the nav, content hidden behind them and buttons with no space between. It also tries each page with more in it (long words, entries sent with its forms, more list rows: sideways scrolling, a newest entry out of view) and compares where header, back button and nav are between screens. It also lists what no declared state shows: elements that start hidden and texts the script of a screen writes. screen measures that one only, without the comparing',
+    // The measuring takes time and a browser: the MCP route adds it to the answer.
+    { layout: z.boolean().optional(), screen: optional },
     () =>
       Object.fromEntries(
         Object.entries(checkProject(current(), current())).map(([name, problems]) => [

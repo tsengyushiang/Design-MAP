@@ -346,6 +346,32 @@ button.step[aria-current] {
   border-color: var(--ui-slate-300);
   background: var(--ui-white);
 }
+/* The menu fills its row as the buttons beside it do. */
+.view-toggles .blocks,
+.view-toggles .menu {
+  display: flex;
+}
+.view-toggles .menu summary {
+  min-height: 24px;
+  padding: 0 var(--ui-2);
+  border-radius: var(--ui-radius-full);
+  font-size: var(--ui-text-xs);
+  white-space: nowrap;
+}
+.view-toggles .blocks.on summary {
+  border-color: var(--ui-slate-900);
+  font-weight: 600;
+}
+.view-toggles .menu > div {
+  display: flex;
+  flex-direction: column;
+  right: 0;
+  left: auto;
+}
+.view-toggles .menu > div button {
+  justify-content: flex-start;
+  flex: none;
+}
 .overview-bar .view-toggles {
   align-self: center;
 }
@@ -715,7 +741,8 @@ aside.rail button {
   gap: var(--ui-3);
 }
 .totals {
-  grid-template-columns: repeat(3, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
 }
 .board {
   grid-template-columns: repeat(auto-fit, minmax(min(480px, 100%), 1fr));
@@ -799,6 +826,11 @@ svg.glyph {
 }
 .failures .from {
   max-width: 35%;
+}
+.failures time {
+  flex: none;
+  color: var(--ui-slate-500);
+  white-space: nowrap;
 }
 .failures button[aria-pressed='true'] {
   background: var(--ui-accent-50);
@@ -917,6 +949,99 @@ nav > .segmented button {
 }
 .tree-count {
   text-align: right;
+}
+.tree-row.sized {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 9rem;
+}
+.tree-count small {
+  color: var(--ui-slate-500);
+}
+.chart-card figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.largest {
+  width: 100%;
+  font-size: var(--ui-text-xs);
+  overflow-wrap: anywhere;
+}
+.largest td:last-child {
+  text-align: right;
+}
+
+/* The states of a screen, each a phone at less than half its size. */
+.state-board {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: center;
+  gap: var(--ui-3);
+  width: 100%;
+  min-height: 0;
+  overflow: auto;
+}
+.state-card {
+  margin: 0;
+  font-size: var(--ui-text-xs);
+}
+.state-card figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  max-width: 172px;
+  min-height: 24px;
+}
+.state-thumb {
+  position: relative;
+  width: 172px;
+  height: 372px;
+  overflow: hidden;
+  border: 1px solid var(--ui-slate-300);
+  border-radius: var(--ui-radius);
+}
+.state-card.changed .state-thumb {
+  border: 2px solid #d97706;
+}
+.state-thumb iframe {
+  width: 390px;
+  height: 844px;
+  border: 0;
+  border-radius: 0;
+  transform: scale(0.44);
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+/* As it renders now and as it was lie on each other; the one not asked for stays laid out. */
+.state-thumb iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.state-thumb iframe + iframe,
+.state-thumb.earlier iframe {
+  visibility: hidden;
+}
+.state-thumb.earlier iframe + iframe {
+  visibility: visible;
+}
+.state-card .flip {
+  width: 100%;
+  min-height: 24px;
+  margin-top: var(--ui-1);
+  padding: 0;
+  font-size: var(--ui-text-xs);
+}
+.state-thumb button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  background: transparent;
+}
+.state-thumb button:hover {
+  background: rgb(37 99 235 / 8%);
 }
 
 .folder > summary {
@@ -1372,7 +1497,14 @@ button.more[aria-expanded='true']::after {
   flex-basis: 0;
   min-height: 80px;
 }
-.overview-side iframe {
+/* A box for the preview, or for the states, which scroll inside it. */
+.overview-screen {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.overview-screen > iframe,
+.overview-spec > iframe {
   display: block;
   width: 100%;
   height: 100%;
@@ -1385,4 +1517,78 @@ button.more[aria-expanded='true']::after {
   .split > .divider {
     cursor: row-resize;
   }
+}
+
+/* What measuring and comparing told, each state a small button to it. */
+.layout-mark {
+  color: #d97706;
+  margin-left: var(--ui-1);
+}
+.in-state {
+  margin-left: var(--ui-1);
+  border: 0;
+  cursor: pointer;
+}
+.change-list {
+  overflow: auto;
+}
+.change-body {
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+}
+.change-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.change-list h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-1);
+  margin: var(--ui-3) 0 var(--ui-1);
+  font-size: var(--ui-text-sm);
+}
+.change-list li li {
+  margin: 0 0 var(--ui-1) var(--ui-3);
+}
+.change-list .entry {
+  justify-content: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-1);
+  width: 100%;
+  text-align: left;
+}
+.change-list .entry > [aria-hidden] {
+  width: 1em;
+}
+.change-list .entry.visited {
+  color: var(--ui-slate-500);
+}
+.change-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--ui-1);
+  font-size: var(--ui-text-sm);
+}
+.layout-problems {
+  border-color: var(--ui-amber-200);
+  background: var(--ui-amber-50);
+}
+.layout-problems .in-state {
+  min-height: 20px;
+  box-shadow: none;
+}
+
+.uncovered {
+  width: 100%;
+  max-height: 25%;
+  overflow: auto;
+  color: var(--ui-slate-500);
+  font-size: var(--ui-text-xs);
 }

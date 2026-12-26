@@ -1,11 +1,14 @@
+import { createHash, randomBytes } from 'node:crypto'
 import { Router } from 'express'
 import { z } from 'zod'
-import { actions, projectArgument, runAction, PROJECT_OPTIONAL } from '../actions/index.ts'
+import { actions, noteFailure, projectArgument, runAction, PROJECT_OPTIONAL, type Amend } from '../actions/index.ts'
 import { requireTrusted } from '../middleware/security.ts'
 import { AppError } from '../lib/errors.ts'
 import { isProject, projectRoot } from '../services/project.ts'
 import { config } from '../config.ts'
 import { announce } from '../services/comments.ts'
+import { measureLayout } from '../services/layout.ts'
+import { notify } from '../services/workspace.ts'
 import { turnOf } from '../services/turns.ts'
 import { RULES } from '../services/templates.ts'
 
@@ -25,7 +28,10 @@ When everything the message asked for is done, call report_done last, with one l
 done in the user's language. Without it the app cannot tell that you finished.
 
 To change part of a file use edit_file, which sends only what differs; update_file is for new files
-and rewrites. For a component, likewise: update_component with edits, get_component with parts.
+and rewrites. A page read once need not be read whole again: read_file with element returns only those
+elements, and with plain: true leaves out the IDs, which edit_file keeps by itself; files reads
+several at once. Where a screen looks different after some use (an empty list, an open thread), declare
+those states with set_states, so that people can open each one. For a component, likewise: update_component with edits, get_component with parts.
 The user writes comments on the screens: get_prompt takes them. A result may carry a
 notice that some arrived: follow it. The specification in spec/ is what
 the person reads about the project: keep it in step with the screens, in the same go, and write down
@@ -89,6 +95,11 @@ function schema(name: string, input: z.ZodObject) {
   }
 }
 
+/** What the record of an answered call still lacks. */
+const open = new WeakMap<object, { amend: Amend; started: number }>()
+
+const length = (content: { text: string }[]) => content.reduce((sum, block) => sum + block.text.length, 0)
+
 /** One JSON-RPC message of the Model Context Protocol. Returns null for notifications. */
 export function handleMcp({ id, method, params }: Message): object | null {
   if (id === undefined) return null
@@ -96,7 +107,7 @@ export function handleMcp({ id, method, params }: Message): object | null {
   if (method === 'initialize') {
     return reply({
       protocolVersion: params?.protocolVersion ?? '2025-06-18',
-      capabilities: { tools: {} },
+      capabilities: { tools: { listChanged: true } },
       serverInfo: { name: 'design-map', version: '1.0.0' },
       instructions: INSTRUCTIONS,
     })
@@ -117,9 +128,16 @@ export function handleMcp({ id, method, params }: Message): object | null {
     try {
       // The turn goes with the call, so that it is recorded with its message.
       const given = turn ? { turn, ...(params?.arguments as object) } : params?.arguments
-      const result = runAction(params?.name ?? '', given, 'mcp')
+      const started = performance.now()
+      let amend: Amend | undefined
+      const result = runAction(params?.name ?? '', given, 'mcp', (found) => (amend = found))
       const text = typeof result === 'string' ? result : result === null ? 'Done' : JSON.stringify(result)
-      return reply({ content: [{ type: 'text', text }, ...notices(params?.name ?? '', params?.arguments), ...told] })
+      const content = [{ type: 'text', text }, ...notices(params?.name ?? '', params?.arguments), ...told]
+      const answer = reply({ content })
+      // Kept as the agent got it: every block of the answer.
+      amend?.({ size: length(content), ms: Math.round(performance.now() - started) })
+      if (amend) open.set(answer, { amend, started })
+      return answer
     } catch (error) {
       // Other errors can name folders of the server.
       const known = error instanceof AppError
@@ -131,12 +149,68 @@ export function handleMcp({ id, method, params }: Message): object | null {
   return { jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found' } }
 }
 
+/**
+ * The layout report of check_screens, which takes a browser and time: added here, after the rest of
+ * the answer, so that every other call stays in one go.
+ */
+export async function withLayout({ params }: Message, reply: object): Promise<object> {
+  const args = (params?.arguments ?? {}) as { layout?: unknown; project?: unknown; screen?: string }
+  const { result } = reply as { result?: { isError?: boolean; content: { type: string; text: string }[] } }
+  // A client with an earlier list of the tools sends true as text.
+  if (params?.name !== 'check_screens' || String(args.layout) !== 'true' || !result || result.isError) return reply
+  let text: string
+  let failed: string | undefined
+  try {
+    ;({ text, failed } = await measureLayout(args.project as string, args.screen))
+  } catch (error) {
+    if (!(error instanceof AppError)) console.error(error)
+    failed = error instanceof AppError ? error.message : 'the browser could not be reached'
+    text = `Layout: ${failed}`
+  }
+  result.content.splice(1, 0, { type: 'text', text })
+  const call = open.get(reply)
+  call?.amend({ size: length(result.content), ms: Math.round(performance.now() - call.started), layout: true })
+  if (failed) noteFailure('check_screens', params.arguments, failed)
+  // The app shows what was found.
+  notify()
+  return reply
+}
+
+/** Which tools there are and what they take, in a few letters. */
+const toolsNow = () => createHash('sha1').update(JSON.stringify(tools())).digest('hex').slice(0, 12)
+
+/** A session is named after the tools it began with. Nothing is kept of it: any name is served. */
+export const newSession = () => `${toolsNow()}.${randomBytes(8).toString('hex')}`
+
+const KEPT = 500
+const told = new Set<string>()
+
+/**
+ * Whether the client of a session began before the tools changed, as with a deploy, and has not
+ * heard of it: once per session. A client that asks for the list is up to date by that.
+ */
+export function outdated(session: string | undefined, method: string | undefined): boolean {
+  if (!session || told.has(session) || session.startsWith(`${toolsNow()}.`)) return false
+  told.add(session)
+  if (told.size > KEPT) told.delete(told.values().next().value!)
+  return method !== 'tools/list'
+}
+
 export const mcpRouter = Router()
 
-mcpRouter.post('/', requireTrusted, (req, res) => {
-  const reply = handleMcp(req.body)
-  if (reply) res.json(reply)
-  else res.status(202).end()
+mcpRouter.post('/', requireTrusted, async (req, res) => {
+  const message = req.body as Message
+  let reply = handleMcp(message)
+  if (!reply) return void res.status(202).end()
+  reply = await withLayout(message, reply)
+  if (message.method === 'initialize') res.set('mcp-session-id', newSession())
+  // There is no stream to push on: the news goes ahead of the answer, in a stream of this request.
+  else if (req.get('accept')?.includes('text/event-stream') && outdated(req.get('mcp-session-id'), message.method)) {
+    const events = [{ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }, reply]
+    res.type('text/event-stream')
+    return void res.end(events.map((e) => `event: message\ndata: ${JSON.stringify(e)}\n\n`).join(''))
+  }
+  res.json(reply)
 })
 
 mcpRouter.all('/', (_req, res) => void res.status(405).json({ error: 'Use POST' }))

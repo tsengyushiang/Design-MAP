@@ -44,6 +44,7 @@ export const reviewActions = {
       selector: optional,
       text: optional,
       step: optional,
+      view: optional.describe('The declared state the screen was shown in'),
       component: optional,
       variant: optional,
       comment: text,

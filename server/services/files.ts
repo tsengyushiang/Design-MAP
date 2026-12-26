@@ -4,7 +4,8 @@ import { config } from '../config.ts'
 import { AppError } from '../lib/errors.ts'
 import { replaceExact, type Edit } from '../lib/edits.ts'
 import { resolveInside, writeAtomic } from '../lib/files.ts'
-import { carryIds } from '../lib/html.ts'
+import { attr, bodyElements, carryIds, classes, textOf } from '../lib/html.ts'
+import { replaceInPage } from '../lib/plain.ts'
 import type { Problem } from '../../shared/types.ts'
 import { broken, checkProject, fileProblems, holding, messages, references, removedKeys } from './check.ts'
 import { componentNames, writeComponent } from './components.ts'
@@ -117,8 +118,25 @@ export function editFile(file: string, edits: Edit[]) {
   // Base styles are written to the design system, so that is the file that is edited.
   const source = base ? path.join(config.systemDir, BASE_FILE) : target
   if (!fs.existsSync(source) || !fs.statSync(source).isFile()) throw new AppError('noFile', { file }, 404)
-  const content = replaceExact(fs.readFileSync(source, 'utf8'), edits, file)
-  return updateFile(file, content)
+  const before = fs.readFileSync(source, 'utf8')
+  const isPage = /\.html$/i.test(relative)
+  const content = isPage ? replaceInPage(before, edits, file) : replaceExact(before, edits, file)
+  const result = updateFile(file, content)
+  // Said, so that no ID goes unnoticed: what pointed at it points at nothing now.
+  const removed = isPage ? gone(before, fs.readFileSync(source, 'utf8')) : []
+  return { ...result, ...(removed.length && { removed }) }
+}
+
+/** The elements of a page that are no more, by tag, key or class, and text. */
+function gone(before: string, after: string): string[] {
+  const kept = new Set(bodyElements(after).map((el) => attr(el, 'data-map-id')))
+  return bodyElements(before).flatMap((el) => {
+    const id = attr(el, 'data-map-id')
+    if (!id || kept.has(id)) return []
+    const name = attr(el, 'data-map-key') ?? classes(el)[0]
+    const words = textOf(el).slice(0, 30)
+    return [`${el.tagName}${name ? ` ${name}` : ''} (${id})${words ? ` "${words}"` : ''}`]
+  })
 }
 
 export function deleteFile(file: string) {
@@ -229,9 +247,12 @@ export function importProject({ project, files, map }: Import) {
   if (text !== undefined) {
     const parsed = parseMap(text)
     problems.push(...parsed.problems)
-    writeAtomic(path.join(root, 'map.json'), JSON.stringify({ start: parsed.start, interactions: parsed.steps }))
+    writeAtomic(
+      path.join(root, 'map.json'),
+      JSON.stringify({ start: parsed.start, interactions: parsed.steps, states: parsed.states }),
+    )
     const read = readMap(root)
-    writeMap(root, { start: read.start, interactions: read.interactions.map((step) => locate(root, step)) })
+    writeMap(root, { ...read, interactions: read.interactions.map((step) => locate(root, step)) })
   }
   if (!readMap(root).interactions.length) problems.push({ code: 'noMap', params: {} })
   problems.push(...Object.values(checkProject(root, root)).flat())

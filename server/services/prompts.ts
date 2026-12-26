@@ -152,6 +152,12 @@ export function recordCall(
   files: string[],
   comments: string[] = [],
   system?: string[],
+  {
+    size,
+    narrowed,
+    elements,
+    states,
+  }: { size?: number; narrowed?: boolean; elements?: string[]; states?: string[] } = {},
 ) {
   const records = listPrompts(root)
   const now = new Date()
@@ -199,10 +205,28 @@ export function recordCall(
       ...(changed.length && { files: changed }),
       ...(comments.length && { comments }),
       ...(system && { system }),
+      ...(size !== undefined && { size }),
+      ...(narrowed && { narrowed }),
+      ...(elements?.length && { elements }),
+      ...(states?.length && { states }),
     },
   ].slice(-300)
   if (changed.length) {
     record.files = [...new Set([...record.files, ...changed])].sort()
   }
   writeJson(file(root), [...records, record])
+  return { record: record.id, time: record.calls.at(-1)!.time, tool }
+}
+
+/** What is only known of a call once its answer is put together: all it returned, and how long it took. */
+export function amendCall(
+  root: string,
+  { record, time, tool }: ReturnType<typeof recordCall>,
+  seen: { size: number; ms: number; layout?: boolean },
+) {
+  const records = listPrompts(root)
+  const call = records.find((r) => r.id === record)?.calls.findLast((c) => c.time === time && c.tool === tool)
+  if (!call) return
+  Object.assign(call, seen)
+  writeJson(file(root), records)
 }

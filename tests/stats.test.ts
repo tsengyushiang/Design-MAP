@@ -97,10 +97,15 @@ test('counts the same failure of one message once', () => {
     error,
   })
   assert.deepEqual(
-    failed([failure('gone', 9), failure('other', 10), failure('gone', 11)]).map((f) => [f.error, f.count]),
+    failed([failure('gone', 9), failure('other', 10), failure('gone', 11), failure('last', 12)]).map((f) => [
+      f.error,
+      f.count,
+      new Date(f.time).getHours(),
+    ]),
     [
-      ['gone', 2],
-      ['other', 1],
+      ['last', 1, 12],
+      ['gone', 2, 11],
+      ['other', 1, 10],
     ],
   )
 })
@@ -134,4 +139,14 @@ test('puts files under their folders and tools under what they work on', () => {
     ],
   )
   assert.equal(kindOf('sync_design_system'), 'system')
+})
+
+test('adds up sizes in place of calls, with what one call makes of it', () => {
+  const [group] = toolTree(
+    ['read_file', 'read_file'],
+    (kind) => kind,
+    (tool) => tool,
+    [10, 31],
+  )
+  assert.deepEqual([group.count, group.average, group.children![0].count], [41, 21, 41])
 })

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { AppError } from '../lib/errors.ts'
 import { listFiles, resolveInside, writeAtomic } from '../lib/files.ts'
-import { addIds, attr, bodyElements } from '../lib/html.ts'
+import { addIds } from '../lib/html.ts'
 import { componentNames, syncCopies } from './components.ts'
 import { readMap, writeMap } from './map.ts'
 import { ensureReferences, linkable } from './pages.ts'
@@ -156,6 +156,10 @@ export function renameScreen(root: string, name: string, to: string) {
     if (next !== source) writeAtomic(full, next)
   }
   if (map.start === name) map.start = to
+  if (map.states?.[name]) {
+    map.states[to] = map.states[name]
+    delete map.states[name]
+  }
   for (const step of map.interactions) {
     if (step.from === name) step.from = to
     if (step.to === name) step.to = to
@@ -168,18 +172,7 @@ export function deleteScreen(root: string, name: string) {
   const map = readMap(root)
   fs.rmSync(existing(root, name), { recursive: true })
   map.interactions = map.interactions.filter((i) => i.from !== name && i.to !== name)
+  delete map.states?.[name]
   if (map.start === name) map.start = screenNames(root)[0]
   writeMap(root, map)
-}
-
-/** Screen name to the data-map-ids that start hidden. */
-export function hiddenElements(root: string): Record<string, string[]> {
-  return Object.fromEntries(
-    screenNames(root).map((name) => {
-      const hidden = bodyElements(fs.readFileSync(screenFile(root, name), 'utf8')).filter(
-        (e) => attr(e, 'hidden') !== undefined,
-      )
-      return [name, hidden.flatMap((e) => attr(e, 'data-map-id') ?? [])]
-    }),
-  )
 }

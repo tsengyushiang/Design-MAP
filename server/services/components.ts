@@ -14,6 +14,7 @@ import {
   fragmentRoot,
   inner,
   isInteractive,
+  named,
   newId,
   outer,
   setAttribute,
@@ -21,6 +22,7 @@ import {
   type Edit,
   type Element,
 } from '../lib/html.ts'
+import { select } from '../lib/select.ts'
 import type { ComponentInfo } from '../../shared/types.ts'
 import { demoPage, type DemoVariant } from './templates.ts'
 
@@ -436,6 +438,10 @@ function withWords(copy: string, words: Record<string, string>): string {
   const edits = [root, ...descendants(root)].flatMap((el) => {
     const prop = attr(el, 'data-map-prop')
     const text = prop ? words[prop] : el === root && !childElements(el).length ? words.text : undefined
+    // An image has no content: what is given for it is its source.
+    if (el.tagName === 'img') {
+      return text === undefined || !el.sourceCodeLocation ? [] : [setAttribute(copy, el, 'src', text)]
+    }
     const { startTag, endTag } = el.sourceCodeLocation ?? {}
     if (text === undefined || !startTag || !endTag) return []
     keepControls(copy, el, prop || 'text', text)
@@ -457,9 +463,58 @@ function ownKey(copy: string, page: string, name: string): string {
   return applyEdits(copy, [setAttribute(copy, top, 'data-map-key', key)])
 }
 
+/** Where a copy goes: inside an element (start, end) or beside it (before, after). */
+export interface Place {
+  into?: string
+  position?: 'start' | 'end' | 'before' | 'after'
+}
+
+/** The offset in a page where a copy goes. into: a data-map-id, a data-map-key or a CSS selector. */
+function placeIn(page: string, { into, position = 'end' }: Place): number {
+  const all = bodyElements(page)
+  const beside = position === 'before' || position === 'after'
+  let target = all.find((e) => e.tagName === 'main') ?? all[0]
+  if (into !== undefined) {
+    let found = named(all, into)
+    if (!found.length) found = select(all, into)
+    if (!found.length) throw new AppError('elementNotOnScreen', {}, 404)
+    if (found.length > 1) {
+      const ids = found.map((e) => attr(e, 'data-map-id')).join(', ')
+      throw new AppError('invalidInput', { detail: `into names ${found.length} elements (${ids}): give one` })
+    }
+    target = found[0]
+  } else if (beside) throw new AppError('invalidInput', { detail: `position ${position} needs into` })
+  const { startOffset, endOffset, startTag, endTag } = target?.sourceCodeLocation ?? {}
+  // Nothing goes beside the body, or into an element that holds nothing, as an image.
+  const at = beside
+    ? target.tagName === 'body'
+      ? undefined
+      : position === 'before'
+        ? startOffset
+        : endOffset
+    : position === 'start'
+      ? endTag && startTag?.endOffset
+      : endTag?.startOffset
+  if (at === undefined) throw new AppError('noPlaceForComponent')
+  return at
+}
+
+/** Attributes the caller may not put on a copy: MAP and the component keep them. */
+const KEPT_ATTRIBUTES = /^(id|class|style|on.*|data-map-(id|rev|component|component-version|variant|prop))$/
+
+function withAttributes(copy: string, attributes: Record<string, string>): string {
+  return Object.entries(attributes).reduce((source, [name, value]) => {
+    if (!/^[a-z][a-z0-9-]*$/.test(name) || KEPT_ATTRIBUTES.test(name)) {
+      throw new AppError('invalidInput', { detail: `the attribute ${name} cannot be set` })
+    }
+    // One at a time, as each moves what comes after it.
+    return applyEdits(source, [setAttribute(source, fragmentRoot(source), name, value)])
+  }, copy)
+}
+
 /**
- * Adds a copy at the end of a page's main element, or of its body. Returns the page and the
- * copy's id attribute, which what opens it has to name.
+ * Adds a copy at the end of a page's main element, or of its body, or where place says. Returns
+ * the page and the copy's id attribute, which what opens it has to name.
  */
 export function insertCopy(
   page: string,
@@ -467,15 +522,14 @@ export function insertCopy(
   name: string,
   variant?: string,
   words: Record<string, string> = {},
+  place: Place = {},
+  attributes: Record<string, string> = {},
 ) {
   const template = templateOf(readComponent(system, name), variant)
-  const all = bodyElements(page)
-  const target = all.find((e) => e.tagName === 'main') ?? all[0]
-  const at = target?.sourceCodeLocation?.endTag?.startOffset
-  if (at === undefined) throw new AppError('noPlaceForComponent')
+  const at = placeIn(page, place)
   const version = readIndex(system)[name]?.version ?? 1
   const filled = withWords(render(template, { name, version, variant }), words)
-  const copy = ownKey(addKeys(ownIds(filled, page)), page, name)
+  const copy = ownKey(withAttributes(addKeys(ownIds(filled, page)), attributes), page, name)
   return { page: applyEdits(page, [{ start: at, end: at, text: `${copy}\n` }]), id: attr(fragmentRoot(copy), 'id') }
 }
 

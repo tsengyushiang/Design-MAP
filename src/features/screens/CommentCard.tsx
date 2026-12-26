@@ -60,6 +60,7 @@ export function CommentCard({ act, comment, selected, missing, beside, onShow, s
               {t(`state.${s}` as 'state.hover', s)}
             </span>
           ))}
+        {comment.view && <span className="chip">{comment.view}</span>}
         {comment.step && <span className="chip">{t('guide.onStep')}</span>}
         {comment.variant && comment.variant !== 'default' && !comment.component?.startsWith('~') && (
           <span className="chip">{comment.variant}</span>

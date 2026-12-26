@@ -146,6 +146,8 @@ served at `http://localhost/mcp`.
   (`connect-src 'none'`) and no form posting. It loads nothing from outside the platform: images,
   scripts, styles, fonts, media and frames come from this server, `data:` or `blob:`, and it cannot
   be sent to another site. The API refuses requests from it.
+- In the browser that measures layouts every request is answered by the server, and no host name
+  resolves.
 - MCP can read and write only inside the folder of the project a call names. The design system is changed only
   through its own operations.
 - Run locally, the server accepts connections from this computer only. In Kubernetes it answers to

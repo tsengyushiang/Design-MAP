@@ -6,6 +6,8 @@ import { AppError } from '../lib/errors.ts'
 import { writeAtomic } from '../lib/files.ts'
 import { componentComments, listComments, withImplemented } from './comments.ts'
 import { listComponents } from './components.ts'
+import { readBefore } from './before.ts'
+import { layoutProblems, madeOf, notCovered } from './layoutResults.ts'
 import { dropHistory, pageRevisions, revisionOf, snapshot } from './snapshot.ts'
 import { screensInSpec, specFiles } from './spec.ts'
 import { avoidedWords } from './check.ts'
@@ -16,7 +18,7 @@ import { refreshReadme } from './readme.ts'
 import { adoptProject, normalizeSystem, ownComponents, unsynced, updateProject } from './system.ts'
 import { describeElements, readMap } from './map.ts'
 import { assertProject, isProject, projectRoot } from './project.ts'
-import { hiddenElements, screenNames, screenPath, syncScreens, writeIndex } from './screens.ts'
+import { screenNames, screenPath, syncScreens, writeIndex } from './screens.ts'
 import { parseTerms, readTerminology } from './terminology.ts'
 import { readTokens } from './tokens.ts'
 import {
@@ -237,7 +239,8 @@ export function getState(): State {
     const none = { projectComponents: [], projectComponentComments: [] }
     const empty = {
       violations: {},
-      hidden: {},
+      layout: {},
+      uncovered: {},
       comments: [],
       revision: '',
       pageRevisions: {},
@@ -259,12 +262,16 @@ export function getState(): State {
   const spec = specFiles(root)
   const records = listPrompts(root)
   const pages = [...screenNames(root).map(screenPath), ...spec.map((s) => s.file)]
+  const map = describeElements(root, readMap(root))
+  const revisions = pageRevisions(files, pages)
+  const made = madeOf(screenNames(root), map.states, revisions)
   return {
     ...base,
     name: path.basename(root),
-    map: describeElements(root, readMap(root)),
+    map,
+    layout: layoutProblems(root, made),
+    uncovered: notCovered(root, made),
     violations: violations(root),
-    hidden: hiddenElements(root),
     comments: withImplemented(
       root,
       listComments(root).filter((c) => !c.component),
@@ -278,10 +285,11 @@ export function getState(): State {
     revision: revisionOf(root, files),
     behind: orEmpty(() => unsynced(config.systemDir, root!)),
     avoided: orEmpty(() => avoidedWords(root!)),
-    pageRevisions: pageRevisions(files, pages),
+    pageRevisions: revisions,
     spec,
     // The calls are most of it, and only those of the latest are looked at: the history asks for all.
     changed: lastChanged(records),
+    lastChange: readBefore(root),
     ...screensInSpec(root),
     renames: renamesIn(records),
     prompts: withFailures(root, records)

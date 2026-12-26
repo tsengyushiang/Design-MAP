@@ -127,7 +127,7 @@ function elementOf(elements: Element[], step: Interaction) {
 
 /** The map with the letter and the key of each step, as the page of steps has them. */
 function exportedMap(root: string) {
-  const { start, interactions } = readMap(root)
+  const { start, interactions, states } = readMap(root)
   const elements = new Map(
     screenNames(root).map((name) => [name, bodyElements(fs.readFileSync(path.join(root, screenPath(name)), 'utf8'))]),
   )
@@ -136,7 +136,7 @@ function exportedMap(root: string) {
     const { key } = elementOf(elements.get(step.from) ?? [], step)
     return { code, ...step, ...(key && { key }) }
   })
-  return `${JSON.stringify({ start, interactions: steps }, null, 2)}\n`
+  return `${JSON.stringify({ start, interactions: steps, states }, null, 2)}\n`
 }
 
 function stepsPage(root: string, lang: string) {

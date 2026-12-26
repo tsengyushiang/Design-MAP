@@ -5,7 +5,18 @@ import { featurePath } from '../features/shell/screenLink.ts'
 
 export interface PreviewMessage {
   type:
-    'ready' | 'select' | 'key' | 'frozen' | 'located' | 'scrolled' | 'marker' | 'unpick' | 'anchor' | 'away' | 'miss'
+    | 'ready'
+    | 'select'
+    | 'key'
+    | 'frozen'
+    | 'located'
+    | 'scrolled'
+    | 'marker'
+    | 'unpick'
+    | 'anchor'
+    | 'away'
+    | 'miss'
+    | 'print'
   /** The screen the page now shows: links inside it lead to others. */
   screen: string
   /** The file of the page it now shows. */
@@ -30,6 +41,11 @@ export interface PreviewMessage {
   state: string
   /** Markers whose element is not on screen. */
   missing: string[]
+  /** Whether a changed element is on screen, when told of some. */
+  changed?: boolean
+  /** How the page renders, when asked to tell, and whether it shows any of the files asked about. */
+  print: string
+  uses: boolean
   /** Clicks since the page loaded. */
   trail: Locator[]
   items: { kind: string; variant: string; style: string; id: string; text: string }[]
@@ -49,6 +65,10 @@ interface Props {
   title?: string
   config?: object
   onMessage?: (message: PreviewMessage) => void
+  /** Starts with nothing stored and keeps nothing, as one picture among others. */
+  isolated?: boolean
+  /** The page as it was before the last message that changed anything. */
+  before?: boolean
 }
 
 /** What the pages of each project stored: theirs from one page, tab and reload to the next. */
@@ -82,6 +102,8 @@ export function Preview({
   title = 'Preview',
   config,
   onMessage,
+  isolated,
+  before,
 }: Props) {
   const frame = useRef<HTMLIFrameElement>(null)
   const ready = useRef(false)
@@ -108,7 +130,8 @@ export function Preview({
   }, [path])
 
   const project = viewed()
-  const prefix = version ? `~${version}/` : project ? `~p/${encodeURIComponent(project)}/` : ''
+  const own = project ? `~p/${encodeURIComponent(project)}/${before ? '~before/' : ''}` : ''
+  const prefix = version ? `~${version}/` : own
   const owner = useRef(prefix)
   owner.current = prefix
   const apply = () => frame.current?.contentWindow?.postMessage({ map: true, ...latest.current.config }, '*')
@@ -117,7 +140,7 @@ export function Preview({
     const listen = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow || !event.data?.map) return
       if (event.data.type === 'storage') {
-        stored.set(owner.current, String(event.data.storage))
+        if (!isolated) stored.set(owner.current, String(event.data.storage))
         return
       }
       if (event.data.type === 'scrolled') {
@@ -139,7 +162,7 @@ export function Preview({
     }
     addEventListener('message', listen)
     return () => removeEventListener('message', listen)
-  }, [])
+  }, [isolated])
 
   const serialized = JSON.stringify(config)
   useEffect(() => {
@@ -154,7 +177,7 @@ export function Preview({
       title={title}
       sandbox="allow-scripts allow-forms allow-modals"
       style={{ width }}
-      holds={() => stored.get(prefix) ?? ''}
+      holds={() => (isolated ? '' : (stored.get(prefix) ?? ''))}
       start={() => `/preview/${prefix}${encode(showing.current)}${query}`}
     />
   )

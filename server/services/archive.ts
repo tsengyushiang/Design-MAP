@@ -61,7 +61,7 @@ function restoreShared(system: string, { comments, components }: Shared) {
 
 export function exportProject(root: string, { records = true, system = config.systemDir } = {}): Uint8Array {
   const hidden = listFiles(path.join(root, '.map'))
-    .filter((file) => !file.startsWith('versions/') && (records || !RECORDS.includes(file)))
+    .filter((file) => !/^(versions\/|before\/|layout\.json$)/.test(file) && (records || !RECORDS.includes(file)))
     .map((file) => `.map/${file}`)
   const files: Record<string, Uint8Array> = {}
   for (const file of [...listFiles(root), ...hidden]) files[file] = fs.readFileSync(path.join(root, file))

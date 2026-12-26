@@ -6,6 +6,8 @@ const messages = {
   internal: 'Something went wrong',
   forbidden: 'Forbidden',
   notFound: 'Not found',
+  noBrowser: 'This server has no browser to render screens with',
+  layoutNotMeasured: 'Layout not measured: {{message}}',
   loadFailed: 'Cannot load the project',
   unknownAction: 'Unknown action',
   invalidInput: 'Invalid input: {{detail}}',

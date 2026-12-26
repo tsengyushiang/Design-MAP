@@ -25,6 +25,12 @@ function version(file: string): string {
 
 type Said = Record<string, unknown>
 
+/** The files a read asked for: one, or several. */
+const asked = (project: string, said: Said) =>
+  ((said.files as string[] | undefined) ?? (said.file ? [said.file as string] : [])).map((file) =>
+    path.resolve(project, file),
+  )
+
 /** The files of a component: of the project's copy, and of the design system. */
 const parts = (project: string, name: string) =>
   [project, config.systemDir].flatMap((root) =>
@@ -35,7 +41,8 @@ const both = (project: string, file: string) => [path.join(project, file), path.
 
 /** What a call shows its agent. */
 const READ: Record<string, (project: string, said: Said) => string[]> = {
-  read_file: (project, said) => [path.resolve(project, said.file as string)],
+  // Parts of a page are not the whole of it.
+  read_file: (project, said) => (said.element ? [] : asked(project, said)),
   get_component: (project, said) => {
     const asked = said.parts as string[] | undefined
     return parts(project, said.name as string).filter(
@@ -91,7 +98,7 @@ export function guarded<T>(
   try {
     result = run()
   } catch (error) {
-    if (tool === 'read_file') files.delete(path.resolve(project, said.file as string))
+    if (tool === 'read_file') for (const file of asked(project, said)) files.delete(file)
     throw error
   }
   after()

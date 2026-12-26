@@ -3,13 +3,22 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
-import { zipSync } from 'fflate'
-import type { ActivityFailure, Comment, ComponentInfo, Interaction, SiteMap } from '../shared/types.ts'
+import { unzipSync, zipSync } from 'fflate'
+import type {
+  ActivityCall,
+  ActivityFailure,
+  Comment,
+  ComponentInfo,
+  Interaction,
+  SiteMap,
+  ToolCall,
+} from '../shared/types.ts'
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'map-mcp-'))
 process.env.DATA_DIR = data
 const { runAction } = await import('../server/actions/index.ts')
-const { handleMcp } = await import('../server/routes/mcp.ts')
+const { handleMcp, newSession, outdated, withLayout } = await import('../server/routes/mcp.ts')
+const { servePreview } = await import('../server/routes/preview.ts')
 const { getState, prepareSystem, viewing } = await import('../server/services/workspace.ts')
 const { exportProject, restoreProject } = await import('../server/services/archive.ts')
 prepareSystem()
@@ -112,7 +121,7 @@ test('imports a split project and its map in one call, with warnings', () => {
   // Components it brought are the project's own.
   assert.ok(fs.existsSync(path.join(data, 'shop/project-components/badge/badge.css')))
   assert.ok(!fs.existsSync(path.join(data, '.system/components/badge')))
-  const map = agent<SiteMap>('get_map')
+  const map = agent<SiteMap>('get_map', { detail: true })
   assert.deepEqual(
     map.interactions.map((i) => i.order),
     [1, 2, 3, 4],
@@ -301,7 +310,7 @@ test('records steps and returns their problems', () => {
   assert.deepEqual(made.warnings, [])
   const changed = agent<{ warnings: string[] }>('update_interaction', { id: made.ids[0], element: 'nothing' })
   assert.equal(changed.warnings.length, 1)
-  assert.equal(agent<SiteMap>('get_map').interactions.at(-1)!.notes, 'Shows a hint')
+  assert.equal(agent<SiteMap>('get_map', { detail: true }).interactions.at(-1)!.notes, 'Shows a hint')
   agent('delete_interaction', { id: made.ids[0] })
 })
 
@@ -451,7 +460,7 @@ test('gives a starting kit and takes several steps and tokens in one call', () =
   })
   assert.equal(added.ids.length, 3)
   assert.throws(() => at('add_interaction', { from: 'home', steps: [{ element: 'primary', type: 'update' }, {}] }))
-  assert.equal(at<SiteMap>('get_map').interactions.length, 3)
+  assert.equal(at<SiteMap>('get_map', { detail: true }).interactions.length, 3)
   const value = kit.tokens['--color-primary']
   assert.throws(() =>
     at('update_token', {
@@ -895,7 +904,10 @@ test('tells repeated static elements apart by their item', () => {
       type: 'update',
       ...args,
     })
-    return { interaction: at<SiteMap>('get_map').interactions.find((i) => i.id === ids[0])!, warnings }
+    return {
+      interaction: at<SiteMap>('get_map', { detail: true }).interactions.find((i) => i.id === ids[0])!,
+      warnings,
+    }
   }
   const first = add({ element: 'view', item: 'b' }).interaction
   assert.deepEqual([first.element, first.item], [b, 'b'])
@@ -1038,6 +1050,208 @@ test('tells which page of the specification is about a screen, and which screens
   assert.deepEqual(
     [specOf, planned],
     [{ home: 'spec/home.html', later: 'spec/all.html' }, [{ id: 'later', title: 'Coming' }]],
+  )
+  runAction('open_project', { path: 'shop' }, 'app')
+})
+
+test('lists the steps in a line each, and in full when asked', () => {
+  const short = agent<{ interactions: string[] }>('get_map')
+  assert.match(short.interactions[0], /^i1 \S+ /)
+  assert.equal(typeof agent<SiteMap>('get_map', { detail: true }).interactions[0], 'object')
+  assert.equal(typeof (runAction('get_map', {}, 'app') as SiteMap).interactions[0], 'object')
+})
+
+test('puts a copy where it is asked for', () => {
+  agent('create_project', { path: 'placed' })
+  const at = <T = unknown>(action: string, args: object = {}) => agent<T>(action, { project: 'placed', ...args })
+  at('create_component', { name: 'chip', html: '<p class="chip"><img data-map-prop="photo" src="a.png" alt=""></p>' })
+  const home = 'features/home/home.html'
+  at('update_file', {
+    file: home,
+    content: page('<main><section data-map-key="list"><h1>L</h1></section><div class="end">E</div></main>'),
+  })
+  const put = (args: object) => at('insert_component', { name: 'chip', screen: 'home', ...args })
+  const item = (name: string) => ({ attributes: { 'data-map-item': name } })
+  const html = () => fs.readFileSync(path.join(data, 'placed', home), 'utf8')
+  put({ into: 'list', words: { photo: 'b.png' }, ...item('b') })
+  put({ into: 'main > section', position: 'start', ...item('a') })
+  put({ into: '.end', position: 'before', ...item('c') })
+  put({ into: '.end', position: 'after', ...item('d') })
+  const order = [...html().matchAll(/data-map-item="(\w)"|<h1|class="end"/g)].map((m) => m[1] ?? m[0])
+  assert.equal(order.join(' '), 'a <h1 b c class="end" d')
+  assert.match(html(), /src="b\.png"/)
+  assert.throws(() => put({ into: 'nowhere' }), { code: 'elementNotOnScreen' })
+  assert.throws(() => put({ into: 'p' }), { code: 'invalidInput' })
+  assert.throws(() => put({ position: 'after' }), { code: 'invalidInput' })
+  assert.throws(() => put({ attributes: { style: 'x' } }), { code: 'invalidInput' })
+  at('update_file', { file: home, content: page('<main><section id="s" hidden><h2>Requests</h2></section></main>') })
+  runAction('open_project', { path: 'placed' }, 'app')
+  assert.equal(getState().uncovered.home, undefined)
+  runAction('open_project', { path: 'shop' }, 'app')
+})
+
+test('tells a client of an earlier list of tools once, and takes JSON written as text', () => {
+  assert.equal(outdated(newSession(), 'tools/call'), false)
+  assert.equal(outdated(undefined, 'tools/call'), false)
+  assert.deepEqual([outdated('old.1', 'tools/call'), outdated('old.1', 'tools/call')], [true, false])
+  assert.deepEqual([outdated('old.2', 'tools/list'), outdated('old.2', 'tools/call')], [false, false])
+  agent('create_project', { path: 'texts' })
+  const made = agent<{ elements: unknown[] }>('insert_component', {
+    project: 'texts',
+    name: 'button',
+    screen: 'home',
+    attributes: '{"data-map-item":"z"}',
+    words: '{"text":"Go"}',
+  })
+  assert.ok(made.elements.length)
+  assert.throws(() => agent('insert_component', { project: 'texts', name: 'button', screen: 'home', words: '{' }), {
+    code: 'invalidInput',
+  })
+})
+
+test('reads only the elements asked for, as they are written', () => {
+  const file = 'features/users/users.html'
+  const all = read(file)
+  const one = agent<string>('read_file', { file, element: 'add' })
+  assert.ok(all.includes(one) && one.startsWith('<button'))
+  const two = agent<string>('read_file', { file, element: '["add","about"]' }).split('\n\n')
+  assert.ok(two.length === 2 && two.every((part) => all.includes(part)))
+  assert.throws(() => agent('read_file', { file, element: 'nothing' }), { code: 'invalidInput' })
+  agent('edit_file', { file, edits: [{ old: one, new: one.replace('>Add<', '>New<') }] })
+  assert.match(read(file), />New</)
+})
+
+test('keeps the states of a screen, through renaming it', () => {
+  agent('create_project', { path: 'stated' })
+  const at = <T = unknown>(action: string, args: object = {}) => agent<T>(action, { project: 'stated', ...args })
+  at('create_screen', { name: 'chat' })
+  const states = [{ name: 'Empty', click: ['gone'] }]
+  const made = at<{ states: string[]; warnings: string[] }>('set_states', { screen: 'chat', states })
+  assert.deepEqual([made.states, made.warnings.length], [['Empty'], 1])
+  assert.throws(() => at('set_states', { screen: 'chat', states: [states[0], states[0]] }), { code: 'invalidInput' })
+  at('add_interaction', { from: 'home', element: 'home', type: 'update' })
+  at('rename_screen', { name: 'chat', to: 'talk' })
+  assert.deepEqual(at<SiteMap>('get_map').states, { talk: states })
+  at('set_states', { screen: 'talk', states: [] })
+  assert.equal(at<SiteMap>('get_map').states, undefined)
+})
+
+test('keeps the size of what was returned, and what a call changed on the screens', () => {
+  agent('create_project', { path: 'sized' })
+  const at = <T = unknown>(action: string, args: object = {}) => agent<T>(action, { project: 'sized', ...args })
+  const file = 'features/home/home.html'
+  const source = at<string>('read_file', { file })
+  const made = at<{ elements: { elementId: string }[] }>('insert_component', { name: 'button', screen: 'home' })
+  at('set_states', { screen: 'home', states: [{ name: 'Typed', click: [{ fill: 'none', value: 'hi' }] }] })
+  at('get_map', { screen: 'home' })
+  runAction('open_project', { path: 'sized' }, 'app')
+  const calls = runAction('get_activity', {}, 'app') as ActivityCall[]
+  const of = (tool: string) => calls.find((c) => c.tool === tool)!
+  assert.equal(of('read_file').size, source.length)
+  assert.deepEqual([of('read_file').narrowed, of('get_map').narrowed], [undefined, true])
+  assert.ok((of('insert_component') as ToolCall).elements!.includes(made.elements[0].elementId))
+  assert.deepEqual((of('set_states') as ToolCall).states, ['Typed'])
+  runAction('open_project', { path: 'shop' }, 'app')
+})
+
+test('keeps how the screens were before the last message that changed them', () => {
+  agent('create_project', { path: 'shown' })
+  const by = (prompt: string) => (action: string, args: object) => agent(action, { project: 'shown', prompt, ...args })
+  const file = 'features/home/home.css'
+  by('第一次')('update_file', { file, content: 'main { color: red; }\n' })
+  const second = by('第二次')
+  second('update_file', { file, content: 'main { color: blue; }\n' })
+  second('update_file', { file, content: 'main { color: green; }\n' })
+  second('set_states', { screen: 'home', states: [{ name: 'Empty' }] })
+  // What changes nothing a screen shows with leaves it, as report_done does.
+  by('第三次')('report_done', { summary: 'ok' })
+  const state = viewing('shown', getState)
+  assert.deepEqual(state.lastChange?.states, { home: ['Empty'] })
+  assert.equal(state.lastChange?.files[file], true)
+  const served = (asked: string) => servePreview(asked).body.toString()
+  assert.match(served(`~p/shown/~before/${file}`), /red/)
+  assert.match(served(`~p/shown/${file}`), /green/)
+  const kept = Object.keys(unzipSync(exportProject(path.join(data, 'shown'))))
+  assert.ok(!kept.some((name) => name.startsWith('.map/before/')))
+  by('第四次')('update_file', { file: 'features/home/home.js', content: '// new\n' })
+  assert.deepEqual(viewing('shown', getState).lastChange?.states, {})
+  assert.match(served(`~p/shown/~before/${file}`), /green/)
+})
+
+const asked = (params: { name: string; arguments: object }) => ({
+  ...params,
+  arguments: { prompt: '量版面', replyingTo: '', ...params.arguments },
+})
+
+test('tells with check_screens when there is no browser to measure the layout', async () => {
+  const params = { name: 'check_screens', arguments: { project: 'shop', layout: 'true' } }
+  const message = { id: 9, method: 'tools/call', params }
+  const reply = await withLayout(message, handleMcp({ ...message, params: asked(params) })!)
+  const { content } = (reply as { result: { content: { text: string }[] } }).result
+  assert.match(content[1].text, /no browser/)
+})
+
+test('joins states to those of a screen, and drops them by name', () => {
+  agent('create_project', { path: 'joined' })
+  const at = (args: object) =>
+    agent<{ states: string[]; removed?: string[] }>('set_states', { project: 'joined', screen: 'home', ...args })
+  assert.equal(at({ states: [{ name: 'a' }, { name: 'b' }] }).removed, undefined)
+  assert.deepEqual(at({ mode: 'merge', states: [{ name: 'c' }, { name: 'a', hide: ['x'] }] }).states, ['a', 'b', 'c'])
+  assert.deepEqual(at({ remove: ['b'] }).removed, ['b'])
+  const replaced = at({ states: [{ name: 'd' }] })
+  assert.deepEqual([replaced.states, replaced.removed], [['d'], ['a', 'c']])
+  assert.throws(() => at({}), { code: 'invalidInput' })
+})
+
+test('keeps a call as the agent got it, and a layout that was not measured as a failure', async () => {
+  const params = { name: 'check_screens', arguments: { project: 'joined', layout: true } }
+  const message = { id: 10, method: 'tools/call', params: asked(params) }
+  const answer = await withLayout(message, handleMcp(message)!)
+  const { content } = (answer as { result: { content: { text: string }[] } }).result
+  runAction('open_project', { path: 'joined' }, 'app')
+  const call = (runAction('get_activity', {}, 'app') as ActivityCall[]).findLast((c) => c.tool === 'check_screens')!
+  assert.deepEqual([call.size, call.layout], [content.reduce((sum, c) => sum + c.text.length, 0), true])
+  assert.equal(typeof call.ms, 'number')
+  const failures = runAction('get_failures', {}, 'app') as ActivityFailure[]
+  assert.match(failures.at(-1)!.error, /Layout not measured: .*no browser/)
+  runAction('open_project', { path: 'shop' }, 'app')
+})
+
+test('reads pages without the IDs, several at once, and edits them keeping the IDs', () => {
+  const at = <T = Record<string, unknown>>(name: string, args: object = {}) =>
+    runAction(name, { prompt: 'plain', replyingTo: '', project: 'plain', ...args }, 'mcp') as T
+  at('create_project', { path: 'plain' })
+  const home = 'features/home/home.html'
+  const whole = page('<main><h1>Title</h1><p>Words</p></main>')
+  at('update_file', { file: home, content: whole })
+  const before = at<string>('read_file', { file: home })
+  const idOf = (html: string, tag: string) => new RegExp(`<${tag}[^>]* data-map-id="([^"]+)"`).exec(html)![1]
+  const both = at<string>('read_file', { files: [home, 'README.md'], plain: true })
+  assert.match(both, /^=== features\/home\/home\.html ===\n/)
+  assert.match(both, /=== README\.md ===\n/)
+  assert.doesNotMatch(both, /data-map-id="/)
+  assert.equal(at<string>('read_file', { file: home, element: idOf(before, 'p'), plain: true }), '<p>Words</p>')
+  const changed = at<{ removed?: string[] }>('edit_file', {
+    file: home,
+    edits: [{ old: '<h1>Title</h1>', new: '<h1 class="big">Heading</h1>' }],
+  })
+  assert.equal(changed.removed, undefined)
+  let after = at<string>('read_file', { file: home })
+  assert.equal(idOf(after, 'h1'), idOf(before, 'h1'))
+  const dropped = at<{ removed: string[] }>('edit_file', { file: home, edits: [{ old: '<p>Words</p>', new: '' }] })
+  assert.equal(dropped.removed.length, 1)
+  assert.match(dropped.removed[0], /^p \(el-.*"Words"$/)
+  after = at<string>('read_file', { file: home })
+  assert.equal(idOf(after, 'h1'), idOf(before, 'h1'))
+  assert.throws(() => at('read_file', {}), { code: 'invalidInput' })
+  assert.throws(() => at('read_file', { files: [home], element: 'x' }), { code: 'invalidInput' })
+  at('set_states', { screen: 'home', states: [{ name: 'mine', hash: '#mine', storage: { story: { a: 1 } } }] })
+  assert.deepEqual(at<{ states: Record<string, object[]> }>('get_map', { screen: 'home' }).states.home, [
+    { name: 'mine', hash: '#mine', storage: { story: { a: 1 } } },
+  ])
+  assert.throws(
+    () => at('set_states', { screen: 'home', states: [{ name: 'big', storage: { a: 'x'.repeat(5000) } }] }),
+    { code: 'invalidInput' },
   )
   runAction('open_project', { path: 'shop' }, 'app')
 })

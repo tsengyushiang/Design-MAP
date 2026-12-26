@@ -101,14 +101,15 @@ export interface Failed extends ActivityFailure {
   count: number
 }
 
-/** The same failure of one message once, with how often; the most first, equals the newest first. */
+/** The same failure of one message once, with how often and when it last happened, the newest first. */
 export function failed(failures: ActivityFailure[]): Failed[] {
   const found = new Map<string, Failed>()
   for (const failure of failures) {
     const key = JSON.stringify([failure.message, failure.tool, failure.target, failure.error])
     const count = (found.get(key)?.count ?? 0) + 1
     // The latest of them stands for all.
-    found.set(key, { ...failure, key, count })
+    const known = found.get(key)
+    found.set(key, { ...failure, ...(known && known.time > failure.time && { time: known.time }), key, count })
   }
-  return [...found.values()].toSorted((a, b) => b.count - a.count || b.time.localeCompare(a.time))
+  return [...found.values()].toSorted((a, b) => b.time.localeCompare(a.time))
 }

@@ -5,6 +5,7 @@ import type { PageProps } from '../../api/types.ts'
 import { ActivityChart } from './ActivityChart.tsx'
 import { bucketOf, buckets, byMessage, failed, uncalled, type By } from './buckets.ts'
 import { Failures } from './Failures.tsx'
+import { Largest } from './Largest.tsx'
 import { Messages } from './Messages.tsx'
 import { TreeChart } from './TreeChart.tsx'
 import { fileTree, kindOf, toolTree } from './tree.ts'
@@ -28,6 +29,7 @@ export function StatsPage({ state, act }: PageProps) {
   const [by, setBy] = useState<By | 'all'>('all')
   const [chosen, setChosen] = useState<number | null>(null)
   const [picked, setPicked] = useState<Picked | null>(null)
+  const [measure, setMeasure] = useState<'count' | 'chars'>('count')
   // Read again with every new call.
   const latest = state.prompts.at(-1)?.calls.at(-1)?.time
 
@@ -92,6 +94,13 @@ export function StatsPage({ state, act }: PageProps) {
     calls: inTime.length,
     files: new Set(inTime.flatMap((c) => c.files)).size,
   }
+  // Calls of earlier releases have no size: they are left out, not counted as nothing.
+  const sized = inTime.filter((c) => c.size !== undefined)
+  const chars = sized.reduce((sum, c) => sum + c.size!, 0)
+  const bySize = measure === 'chars' && sized.length > 0
+  const counted = bySize ? sized : inTime
+  const toolName = (name: string) =>
+    t([`stats.tool.${name}`, `context.tool.${name}`] as unknown as 'context.tool.update_file', name)
 
   return (
     <main className={listed ? 'stats with-messages' : 'stats'}>
@@ -129,18 +138,35 @@ export function StatsPage({ state, act }: PageProps) {
               <dd>{totals[name].toLocaleString(i18n.language)}</dd>
             </div>
           ))}
+          {sized.length > 0 && (
+            <div>
+              <dt>{t('stats.charsOf', { count: sized.length })}</dt>
+              <dd>{chars.toLocaleString(i18n.language)}</dd>
+            </div>
+          )}
         </dl>
         <div className="board">
           <TreeChart
-            title={t('stats.byTool')}
+            title={t(bySize ? 'stats.charsByTool' : 'stats.byTool')}
+            actions={
+              calls.some((c) => c.size !== undefined) && (
+                <span className="segmented">
+                  {(['count', 'chars'] as const).map((key) => (
+                    <button key={key} aria-pressed={measure === key} onClick={() => setMeasure(key)}>
+                      {t(`stats.measure.${key}`)}
+                    </button>
+                  ))}
+                </span>
+              )
+            }
             selected={keyOf('tool')}
             onSelect={(node) => pick({ kind: 'tool', key: node.key, label: node.name })}
             nodes={toolTree(
-              inTime.map((c) => c.tool),
+              counted.map((c) => c.tool),
               (kind) => t(`stats.kind.${kind}` as 'stats.kind.other'),
               // Beside a file name "read" is enough; in a list of tools it has to say what.
-              (name) =>
-                t([`stats.tool.${name}`, `context.tool.${name}`] as unknown as 'context.tool.update_file', name),
+              toolName,
+              bySize ? sized.map((c) => c.size!) : undefined,
             )}
           />
           <TreeChart
@@ -150,6 +176,8 @@ export function StatsPage({ state, act }: PageProps) {
             nodes={fileTree(inTime.flatMap((c) => c.files))}
           />
         </div>
+        <Largest calls={sized} toolName={toolName} by="size" />
+        <Largest calls={inTime} toolName={toolName} by="ms" />
         <Failures
           rows={stuck}
           selected={keyOf('failure')}

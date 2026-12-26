@@ -81,7 +81,7 @@ design and specification look alike.
   the cards with it. Frames and letters have the overview's
   accent colour and follow what scrolls; an element under something else, as a fixed bar, has no
   letter until it is in sight. No steps are listed. Elements in hidden blocks and dialogs are framed once they
-  show: by using the screen, or with "show hidden blocks". A comment that names a step (from an earlier
+  show: by using the screen, or in a declared state. A comment that names a step (from an earlier
   release) is shown and located like any other.
 
 The page follows what happens on the server by itself, and connects again after the server was away.
@@ -269,7 +269,8 @@ and writes, on the cards the picked screen leads to, the letters of its steps. A
   step of its own in the browser history, so Back and Forward move between screens. Folders of the list fold and stay so, show how many
   of their screens changed. `get_map` can be asked for one
   screen or group. A group includes its subfolders, and the steps of other screens that lead
-  into what was asked come along. A step on a
+  into what was asked come along. Unless a screen is named or `detail` is set, it tells an agent each
+  step in one line. A step on a
   repeated item names which one, by the item's heading or first words.
 - Links to the tokens, base styles and the components a page uses are added by the server. Links
   to shared files that are gone are removed.
@@ -283,8 +284,38 @@ and writes, on the cards the picked screen leads to, the letters of its steps. A
 - The preview runs the project's JavaScript. "Annotate" (C, Esc to stop) catches the events
   instead, so that a click selects an element and triggers nothing; the one under the pointer is
   framed first. It sits with Freeze, page comment and Reload, which act on the page, in a floating toolbar
-  under the preview; Annotate and Freeze show their keys (C, F). What is only shown on it (mark interactions, mark components, show hidden blocks)
+  under the preview; Annotate and Freeze show their keys (C, F). What is only shown on it (mark interactions, mark components, screen states)
   is a group of small switches with counts at the top right of the preview, everywhere they exist.
+  What starts hidden is seen through declared states; there is no list of hidden blocks.
+  A screen can declare states (`set_states`, kept in `map.json`; the list replaces the earlier one and
+  the result names what went, `mode: "merge"` replaces by name and adds, `remove` drops by name): a name each, with the elements
+  clicked or typed into (`{fill, value}`) from a fresh page, in order, and those then hidden or shown.
+  A state can also give sample data, `storage: {key: value}` (at most 4000 characters), and a `hash`
+  the page is opened with. With `storage` the page reads that and nothing else from `localStorage`
+  and `sessionStorage`, and what it stores is not kept or seen by another screen or state.
+  「全部狀態」 lays the screen as it starts and each state side by side as phones; a click opens
+  one. A state is marked when it renders differently than before the last message that changed how
+  screens show, whichever file did it (also shared styles and components): position, text and looks
+  of what is on the page are compared, and changed images and fonts by name. A marked one can be
+  flipped to 「改動前」 and back. A state that message declared, and every state of a screen it made,
+  is marked without a before. For this only the files that message changed are kept, as they were
+  (`.map/before/`, replaced by the next such message, left out of downloads); nothing is restored
+  from them.
+  When there is such a message, 「上次改動」 heads the list of screens. It lists every screen and state
+  of the project that renders differently since, screens without declared states too, by the same
+  comparison (made by the server's browser, so it takes some seconds and differs where the fonts
+  do); a click opens that screen in that state. What did not change is only counted, and nothing is
+  shown side by side.
+  The list is headed by the message's time and what its agent reported done. Screens are in the
+  order of the list of screens, their states indented below; a screen the message made is marked
+  「新畫面」 once. A state it declared on an older screen is 「新增」 when it shows something the screen
+  did not have, else 「新狀態」. On an opened entry, the elements that render differently are framed
+  (new ones, those whose words or looks changed, and what held a removed one; where only places
+  differ, those that moved) and the first is scrolled into view. A declared state is compared with
+  the same clicks on the page as it was, so that what CSS or a script changed is found too. Above
+  the preview a bar says 「上次改動 3/11」 with previous, next and back to the list, until a screen is
+  chosen elsewhere or a file changes; entries opened are ticked. The menu lists the screen's states, and the button names the one shown. A state is reached anew at every load; a comment
+  keeps its name, and showing the comment brings the state back.
 - Mobile, tablet and desktop are three icon buttons at the top left of the preview, in the row of the
   switches; their tooltips name the device and its width (390, 768, 1440).
 - Share (an icon at the right of the project tabs) opens a window with the download and a link
@@ -410,10 +441,10 @@ comment in the same way. The overview takes none.
   every row; a group or folder adds up what is under it and can be folded.
 - Laid out as one board: the choice of time, the totals, then the two rankings side by side.
 - Failed calls of agents, also those refused for their arguments: tool, target, how often, the
-  error and the message; clicking one lists its message. They are not
+  error, the message and when it last happened; clicking one lists its message. They are not
   among the calls anything else counts. Only the tool, the target, the time, the error (300
   characters) and the message are kept (`.map/failures.json`, the latest 200). The same failure of one
-  message is listed once with a count, the most frequent first; they are kept, with the project the
+  message is listed once with a count, the newest first; they are kept, with the project the
   call named, else the open one; one that names a project which is not there, or that was refused
   only for passing no message, is not kept. Without a failure the card is not shown.
 - Tools never called in the project are listed, to show which are of no use: first those no
@@ -451,7 +482,8 @@ comment in the same way. The overview takes none.
   demo page declares variants (`<section data-variant>`), when to use it and states of its own.
 - Pages hold copies of the markup, marked with the name and `data-map-component-version`, and link
   the component's CSS and JS. `insert_component` gives each copy its own `id`, so copies do not act
-  on each other. Built in: button, tab, field, card, table and modal; every modal
+  on each other. It goes at the end of `<main>`, or where `into` (a key, an ID or a CSS selector of
+  one element) and `position` (start, end, before, after) say, with the `attributes` given. Built in: button, tab, field, card, table and modal; every modal
   uses the modal component.
 - A demo page written as its `<section data-variant>` blocks alone is made a whole page, when it is
   written and at any later sync of its project (opening it, or any write; so also for earlier ones):
@@ -477,7 +509,7 @@ name's tooltip. It is annotated exactly like a screen: the same floating toolbar
 Context (`get_context`), projects and files
 (`list_projects`, `create_project`, `import_project`,
 `list_files`, `read_file`, `update_file`, `edit_file`, `delete_file`, `upload_asset`), screens and the guide
-(`create_screen`, `rename_screen`, `delete_screen`, `set_start`, `get_map`, `add_interaction`, `update_interaction`,
+(`create_screen`, `rename_screen`, `delete_screen`, `set_start`, `set_states`, `get_map`, `add_interaction`, `update_interaction`,
 `delete_interaction`), the token, terminology and component operations, `check_screens`,
 `sync_design_system`, `report_done`, and the review operations in the review spec. Deleting a project is not offered to
 agents.
@@ -492,6 +524,19 @@ index, unless the import brings its own.
 
 ### What the other tools refuse or report
 
+- `read_file` takes `file`, or `files` to read several at once, each under a line `=== path ===`.
+  `plain: true` leaves `data-map-id` and `data-map-rev` out of the elements of pages (about a
+  quarter less to read). With `element` (keys, IDs or `key[item]`, one file) it returns only those
+  elements, exactly as written or plain, so that they work as `old` in `edit_file`; that does not
+  count as having read the file.
+- In a page, `old` and `new` of `edit_file` may leave those two attributes out. An `old` without
+  them must be there exactly once in the page as read without them, even where the IDs would tell
+  two places apart; one that writes them out must match them. Elements that remain keep what they
+  had, matched by ID, key, being the same, or else their place among those of the same tag. An element
+  that is gone or became another tag loses its ID, and the result lists each as `removed`.
+- An object or list sent as JSON text is taken as what it says. When a deploy changes the tools, a
+  client that was connected is told (`notifications/tools/list_changed`) ahead of the answer to its
+  next call; no stream is held open.
 - `list_projects`, `list_files` and `read_file` only read. An agent that makes or names a project never
   changes which one the app shows, unless none is shown.
 - `update_file` writes `html`, `css`, `js`, `json`, `md`, `svg` and `yaml` only. `edit_file` replaces
@@ -501,11 +546,44 @@ index, unless the import brings its own.
 - `add_interaction` with several steps writes all or none.
 - A component name is lower-case letters, digits and `-`, and unused. `insert_component` with `words`
   is refused if they would drop a button or other control of the copy.
+- Each recorded call keeps how many characters it returned (all blocks of the answer, as the agent
+  got it), how long it took and whether a read asked for a part only.
+  Statistics shows the total with how many calls it covers, the tools by calls or by characters (with the average) and the ten
+  largest results and the ten slowest calls; calls from before sizes were kept are left out of these.
 - `report_done` takes a summary of at most 300 characters.
 - `check_screens` reports, for each screen: what a write would refuse, repeated blocks, broken keys,
   paths and references, things only a server can run, what lies outside the platform, steps that point
   at nothing and links or dialog openers without a step; for components their keys and paths; for the
   specification broken links, screens no page links to and words to avoid.
+- `check_screens` with `layout: true` also renders each screen, as it starts and in each declared
+  state, 390 px wide in a headless browser of the server, and tells in words and pixels of: a field
+  narrower than a button in the same container, a gap or overlap between fixed bars and the nav,
+  content a fixed bar hides even when scrolled to the end, and buttons with no space between them.
+  Elements are named by key or ID. Each page is then tried with more in it: long words without a
+  space typed into its fields, 30 entries sent with its forms, and 8 more rows of its lists with 40
+  such characters; it tells of a page or panel that starts scrolling sideways (rows meant to be
+  swiped are left out) and of a newest entry that is not in view. Over the whole project it also
+  tells of the header component, the back button or the nav being elsewhere on some screens than on
+  most. `screen` measures one screen, without that comparison; one call measures at most 100, up
+  to 5 at a time (a cap over all calls, so that calls made together wait their turn). No
+  screenshot is taken. While a page is tried with more in it, it is kept from leaving (as a form
+  that publishes and opens another screen would). The run also lists what no declared state shows:
+  elements of the page that start `hidden` (not those that only hold a component's words,
+  `data-map-prop`), and texts the screen's own script assigns whole to `textContent` or
+  `innerText`, one literal or one of two. Texts built from parts, set in other ways or by a
+  component's script are not looked for. It is told only of screens of which every state was
+  measured. The app shows the same, closed and grey above the preview, as 「未涵蓋 N」 with a name
+  each, for as long as the screen is as measured. A run is
+  kept with all its text and time, marked as one; a screen that could not be measured is listed with
+  the failed calls. Fonts of the server
+  differ a little from a person's, so widths of text may too.
+- The app shows what was measured: a small ruler mark on a screen with problems in the list, and
+  above its preview a closed line 「版面問題」 which opens to each problem in the app's language, the
+  elements named by key or ID, with a button per state it shows in that brings the screen to it.
+  Only the last measuring of each screen is kept (`.map/layout.json`, left out of downloads), with
+  what the screen was made of then: its own files, the shared ones and its declared states. Once any
+  of these differs, nothing is told of that screen until it is measured again. What comes of
+  comparing screens goes once any screen differs. The app itself does not measure.
 
 ### Shared with Review
 Element IDs, file storage, download and safety rules follow [review.md](review.md).

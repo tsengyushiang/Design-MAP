@@ -24,6 +24,7 @@ import {
   takeElement,
   writeComponent,
   type Parts,
+  type Place,
 } from './components.ts'
 import { readScreen, screenFile, screenNames, screenPath, syncScreens } from './screens.ts'
 import { allElements, attr } from '../lib/html.ts'
@@ -167,13 +168,22 @@ export function updateComponent(name: string, input: Parts & { edits?: (Edit & {
   return { name, scope: 'system', warnings: [...messages(problems), ...next] }
 }
 
-export function insertComponent(name: string, screen: string, variant?: string, words?: Record<string, string>) {
+export function insertComponent(
+  name: string,
+  screen: string,
+  {
+    variant,
+    words,
+    attributes,
+    ...place
+  }: Place & { variant?: string; words?: Record<string, string>; attributes?: Record<string, string> } = {},
+) {
   const root = current()
   if (!componentNames(root).includes(name)) throw new AppError('componentNotFound', {}, 404)
   // HTML among the words follows the same rules as a screen.
   for (const word of Object.values(words ?? {}).filter(isMarkup)) assertFollowsSystem(root, word)
   const known = new Set(allElements(readScreen(root, screen)).flatMap((el) => attr(el, 'data-map-id') ?? []))
-  const copy = insertCopy(readScreen(root, screen), root, name, variant, words)
+  const copy = insertCopy(readScreen(root, screen), root, name, variant, words, place, attributes)
   writeAtomic(screenFile(root, screen), copy.page)
   syncScreens(root, root)
   // What was added, so that it can be named without reading the page again.

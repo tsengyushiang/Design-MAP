@@ -10,6 +10,7 @@ export function useCallText(steps: Interaction[]) {
     const step = call.tool.endsWith('_interaction') ? steps.find((s) => s.id === call.target) : undefined
     // A step removed since then is still known by what was noted when it was changed.
     const what = step ? `${step.from}：${words(step).action}` : (call.label ?? call.target ?? '')
-    return `${t(`context.tool.${call.tool}` as 'context.tool.update_file', call.tool)} ${what}`
+    const layout = call.layout ? ` (${t('stats.layout')})` : ''
+    return `${t(`context.tool.${call.tool}` as 'context.tool.update_file', call.tool)} ${what}${layout}`
   }
 }

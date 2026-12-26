@@ -2,10 +2,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
 import { STEP_TYPES, TRIGGERS } from '../../shared/constants.ts'
-import type { Interaction, Problem, SiteMap } from '../../shared/types.ts'
+import type { Interaction, Problem, ScreenState, SiteMap } from '../../shared/types.ts'
 import { AppError } from '../lib/errors.ts'
 import { listFiles, writeJson } from '../lib/files.ts'
-import { allElements, attr, bodyElements, descendants, itemOf, textOf } from '../lib/html.ts'
+import { allElements, attr, bodyElements, descendants, itemOf, named, textOf } from '../lib/html.ts'
 import { screenNames, screenPath } from './screens.ts'
 
 /**
@@ -31,10 +31,36 @@ const step = z.object({
 
 export type StepInput = z.input<typeof step>
 
-const storedMap = z.object({ start: z.string().optional(), interactions: z.array(z.unknown()).default([]) })
+const refs = z.array(z.string().min(1)).optional()
+const actions = z
+  .array(z.union([z.string().min(1), z.object({ fill: z.string().min(1), value: z.string() })]))
+  .optional()
+export const screenState = z.object({
+  name: z.string().trim().min(1).max(40),
+  click: actions,
+  show: refs,
+  hide: refs,
+  // Both go in the address of the preview, which has a limit.
+  storage: z
+    .record(z.string(), z.unknown())
+    .refine((s) => JSON.stringify(s).length <= 4000, 'storage of a state is at most 4000 characters')
+    .optional(),
+  hash: z.string().max(200).optional(),
+})
+
+const storedMap = z.object({
+  start: z.string().optional(),
+  interactions: z.array(z.unknown()).default([]),
+  states: z.unknown().optional(),
+})
 
 /** Reads a map as far as it can. What cannot be read is reported, not refused. */
-export function parseMap(text: string): { start?: string; steps: z.output<typeof step>[]; problems: Problem[] } {
+export function parseMap(text: string): {
+  start?: string
+  steps: z.output<typeof step>[]
+  states?: Record<string, ScreenState[]>
+  problems: Problem[]
+} {
   let data: unknown
   try {
     data = JSON.parse(text)
@@ -52,7 +78,11 @@ export function parseMap(text: string): { start?: string; steps: z.output<typeof
     problems.push({ code: 'invalidMap', params: { detail: `step ${i + 1}: ${z.prettifyError(one.error)}` } })
     return []
   })
-  return { start: parsed.data.start, steps, problems }
+  const states = z.record(z.string(), z.array(screenState)).optional().safeParse(parsed.data.states)
+  if (!states.success) {
+    problems.push({ code: 'invalidMap', params: { detail: `states: ${z.prettifyError(states.error)}` } })
+  }
+  return { start: parsed.data.start, steps, states: states.data, problems }
 }
 
 const nextId = (used: (string | undefined)[]) => `i${Math.max(0, ...used.map((id) => Number(id?.slice(1)) || 0)) + 1}`
@@ -107,14 +137,64 @@ export function readMap(root: string): SiteMap {
     const group = groupOf(source)
     return { id, file: screenPath(id), title: titleOf(source) || id, ...(group && { group }) }
   })
-  return { start, screens: inOrder(screens, start, interactions), interactions }
+  const states = Object.fromEntries(Object.entries(stored.states ?? {}).filter(([id]) => names.includes(id)))
+  return {
+    start,
+    screens: inOrder(screens, start, interactions),
+    interactions,
+    ...(Object.keys(states).length && { states }),
+  }
 }
 
-export function writeMap(root: string, { start, interactions }: Pick<SiteMap, 'start' | 'interactions'>) {
+export function writeMap(root: string, { start, interactions, states }: Omit<SiteMap, 'screens'>) {
   // What is only worked out for people is not stored.
   const derived = ['elementTag', 'elementText', 'itemText', 'toTitle', 'broken']
   const stored = interactions.map((i) => Object.fromEntries(Object.entries(i).filter(([k]) => !derived.includes(k))))
-  writeJson(path.join(root, 'map.json'), { start, interactions: stored })
+  const kept = states && Object.keys(states).length ? { states } : {}
+  writeJson(path.join(root, 'map.json'), { start, interactions: stored, ...kept })
+}
+
+/**
+ * Declares the states of a screen. They take the place of those it had, or with merge join them: one
+ * of the same name replaces, a new name goes last. `remove` drops by name, and on its own or beside
+ * states keeps the rest, unless mode says replace.
+ */
+export function setStates(
+  root: string,
+  screen: string,
+  states: ScreenState[] | undefined,
+  { mode, remove = [] }: { mode?: 'replace' | 'merge'; remove?: string[] } = {},
+) {
+  if (!states && !remove.length) throw new AppError('invalidInput', { detail: 'give states or remove' })
+  const given = states ?? []
+  if (!screenNames(root).includes(screen)) throw new AppError('screenNotFound', {}, 404)
+  if (new Set(given.map((s) => s.name)).size !== given.length) {
+    throw new AppError('invalidInput', { detail: 'two states of one screen cannot share a name' })
+  }
+  const map = readMap(root)
+  const earlier = map.states?.[screen] ?? []
+  const merge = (mode ?? (remove.length ? 'merge' : 'replace')) === 'merge'
+  const joined = merge
+    ? [
+        ...earlier.map((old) => given.find((s) => s.name === old.name) ?? old),
+        ...given.filter((s) => !earlier.some((old) => old.name === s.name)),
+      ]
+    : given
+  const next = joined.filter((s) => !remove.includes(s.name))
+  const all = { ...map.states, [screen]: next }
+  if (!next.length) delete all[screen]
+  writeMap(root, { ...map, states: all })
+  const elements = elementsOf(root, screen)
+  const made = scriptKeys(root, screen)
+  const unknown = remove.filter((name) => !joined.some((s) => s.name === name))
+  const missing = given.flatMap(({ name, click = [], show = [], hide = [] }) =>
+    [...click.map((c) => (typeof c === 'string' ? c : c.fill)), ...show, ...hide]
+      .filter((ref) => !named(elements, ref).length && !made.has(ref.replace(/\[.*$/, '')))
+      .map((ref) => `State "${name}": nothing on the screen or in its scripts is "${ref}"`),
+  )
+  const removed = earlier.map((s) => s.name).filter((name) => !next.some((s) => s.name === name))
+  const warnings = [...unknown.map((name) => `No state "${name}" to remove`), ...missing]
+  return { screen, states: next.map((s) => s.name), ...(removed.length && { removed }), warnings }
 }
 
 export function setStart(root: string, name: string) {

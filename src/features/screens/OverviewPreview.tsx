@@ -7,9 +7,11 @@ import { useNarrow } from '../../components/useNarrow.ts'
 import { usePageRevision } from '../../components/usePageRevision.ts'
 import { screenHref } from '../shell/address.ts'
 import { featurePath } from '../shell/screenLink.ts'
+import { StateBoard } from './StateBoard.tsx'
 import { ViewToggles } from './ViewToggles.tsx'
 import { useComponentMarks } from './componentMarks.ts'
 import { useStepMarks } from './stepText.ts'
+import { useStates } from './useStates.ts'
 
 interface Props {
   state: State
@@ -39,7 +41,7 @@ export function OverviewPreview({ state, screen, onScreen, marked, onMarked }: P
   const title = made?.title ?? state.planned.find((p) => p.id === screen)?.title ?? screen
   const narrow = useNarrow()
   const [share, setShare] = useShare(narrow ? 'overview-preview-narrow' : 'overview-preview', narrow ? 75 : 60)
-  const [reveal, setReveal] = useState(false)
+  const views = useStates(state.map.states, screen)
   // The page a link of the specification led to, for the screen it was followed on.
   const [followed, setFollowed] = useState({ screen, page: '' })
   const page =
@@ -49,7 +51,6 @@ export function OverviewPreview({ state, screen, onScreen, marked, onMarked }: P
   const screenRevision = usePageRevision(made ? featurePath(screen) : '', state.pageRevisions)
   const pageRevision = usePageRevision(page, state.pageRevisions)
   const steps = marks(state.map.interactions, screen)
-  const hidden = state.hidden[screen]?.length ?? 0
   const parts = componentMarks(state.projectComponents, screen)
   const there = (id: string) => state.map.screens.some((s) => s.id === id) || state.planned.some((p) => p.id === id)
 
@@ -81,7 +82,7 @@ export function OverviewPreview({ state, screen, onScreen, marked, onMarked }: P
             <ViewToggles
               steps={{ count: steps.length, on: marked, onChange: onMarked }}
               components={{ count: parts.length, on: tagged, onChange: setTagged }}
-              hidden={{ count: hidden, on: reveal, onChange: setReveal }}
+              states={views.toggle}
             />
           </>
         )}
@@ -90,13 +91,18 @@ export function OverviewPreview({ state, screen, onScreen, marked, onMarked }: P
       <div className="overview-panes">
         {made && (
           <div className="overview-screen" style={{ flexGrow: page ? share : 100 }}>
-            <Preview
-              path={featurePath(screen)}
-              revision={screenRevision}
-              title={t('screens.preview')}
-              config={{ actions: marked, reveal, steps, parts: tagged ? parts : [] }}
-              onMessage={onMessage}
-            />
+            {views.board ? (
+              <StateBoard key={screen} state={state} screen={screen} onOpen={(name) => views.showView(screen, name)} />
+            ) : (
+              <Preview
+                path={featurePath(screen)}
+                revision={screenRevision}
+                query={views.query}
+                title={t('screens.preview')}
+                config={{ actions: marked, steps, parts: tagged ? parts : [] }}
+                onMessage={onMessage}
+              />
+            )}
           </div>
         )}
         {made && page && <Divider share={share} onShare={setShare} stacked />}

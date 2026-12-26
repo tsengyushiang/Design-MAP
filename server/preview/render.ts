@@ -36,6 +36,11 @@ const bridge = () => {
   /** Clicks since the page loaded: how to get here again. */
   const trail: At[] = []
 
+  // A declared state, as the address asks for it. With sample storage, the page stores for itself alone.
+  const asked = query.get('as')
+  const state = asked ? JSON.parse(asked) : undefined
+  const sample = state?.storage as Record<string, unknown> | undefined
+
   // Without an origin there is no storage, but a page opened from a folder has it. What a page
   // stores is kept in the name of the frame, which the next page in it still has, and told to the
   // app, which gives it to the frames it makes later.
@@ -46,11 +51,21 @@ const bridge = () => {
     // Nothing kept yet.
   }
   for (const name of ['localStorage', 'sessionStorage']) {
+    let without = !!sample
     try {
       void (host[name] as Storage).length
     } catch {
-      const data = new Map<string, string>(Object.entries(kept[name] ?? {}))
+      without = true
+    }
+    if (without) {
+      const given = Object.entries(name === 'localStorage' ? (sample ?? {}) : {})
+      const data = new Map<string, string>(
+        sample
+          ? given.map(([key, value]) => [key, typeof value === 'string' ? value : JSON.stringify(value)])
+          : Object.entries(kept[name] ?? {}),
+      )
       const keep = () => {
+        if (sample) return
         kept[name] = Object.fromEntries(data)
         window.name = JSON.stringify(kept)
         send({ type: 'storage', storage: window.name })
@@ -194,8 +209,57 @@ const bridge = () => {
 
   const pause = (ms: number) => new Promise((done) => realTimeout(done, ms))
 
+  /** Done once the page is in the state it was asked for. */
+  let settled = Promise.resolve()
+
+  /** Types into a field, or into the one inside what was named, and tells the page as typing does. */
+  const type = (el: HTMLElement, value: string) => {
+    const fields = 'input, textarea, select, [contenteditable]'
+    const field = el.matches(fields) ? el : el.querySelector<HTMLElement>(fields)
+    if (!field) return
+    // Told of, not given: the focus of the app stays where it is.
+    field.dispatchEvent(new FocusEvent('focus'))
+    field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    if ('value' in field) field.value = value
+    else field.textContent = value
+    for (const name of ['input', 'change']) field.dispatchEvent(new Event(name, { bubbles: true }))
+  }
+
+  /** Brings a fresh page into a declared state: its clicks as a user does them, then what it hides and shows. */
+  type Action = string | { fill: string; value: string }
+  const enter = async ({
+    click = [],
+    hide = [],
+    show = [],
+  }: {
+    click?: Action[]
+    hide?: string[]
+    show?: string[]
+  }) => {
+    const named = (ref: string) => {
+      const byOwn = byId(ref)
+      if (byOwn) return [byOwn]
+      const [, key, item] = /^([^[\]]+)\[([^\]]+)\]$/.exec(ref) ?? [ref, ref]
+      const all = [...document.querySelectorAll<HTMLElement>(`[data-map-key=${quoted(key)}]`)]
+      return item === undefined ? all : all.filter((el) => el.closest(`[data-map-item=${quoted(item)}]`))
+    }
+    replaying = true
+    for (const action of click) {
+      const all = named(typeof action === 'string' ? action : action.fill)
+      const el = all.find((found) => found.getClientRects().length) ?? all[0]
+      if (typeof action === 'string') el?.click()
+      else if (el) type(el, action.value)
+      await pause(100)
+    }
+    for (const el of hide.flatMap(named)) el.setAttribute('hidden', '')
+    for (const el of show.flatMap(named).flatMap(chain)) el.removeAttribute('hidden')
+    replaying = false
+    paint()
+  }
+
   /** Does again what was done before freezing, then freezes. */
   const replay = async (how: Trail) => {
+    await settled
     replaying = true
     trail.splice(0, trail.length, ...how.trail)
     for (const at of how.trail) {
@@ -312,7 +376,6 @@ const bridge = () => {
     found?.el.setAttribute('data-map-hover', '')
   }
 
-  let original: Element[] = []
   /** Shows a block that has to be seen, and the hidden blocks around it. */
   const reveal = (element: Element | null) => {
     for (const el of chain(element)) {
@@ -470,6 +533,115 @@ const bridge = () => {
     tip()
   })
 
+  /** What makes an element look as it does. Outlines are left out: the marks of the app are outlines. */
+  const LOOKS =
+    'color background-color background-image border-top border-right border-bottom border-left border-radius box-shadow font text-align text-decoration-line opacity visibility z-index transform filter fill stroke'.split(
+      ' ',
+    )
+
+  /**
+   * Names every element of the page the same way in one version of it as in another: by its ID and
+   * repeated item, and what a script made without one by its place under the nearest that has.
+   */
+  const keys = () => {
+    const found = new Map<Element, string>()
+    const taken = new Map<string, number>()
+    const walk = (parent: Element, under: string) => {
+      const tags = new Map<string, number>()
+      for (const el of parent.children) {
+        if (el.matches('script, style, .map-marker, .map-note')) continue
+        const id = el.getAttribute('data-map-id')
+        let key: string
+        if (id) {
+          const name = `${id}@${el.closest('[data-map-item]')?.getAttribute('data-map-item') ?? ''}`
+          const n = taken.get(name) ?? 0
+          taken.set(name, n + 1)
+          key = `${name}#${n}`
+        } else {
+          const n = tags.get(el.tagName) ?? 0
+          tags.set(el.tagName, n + 1)
+          key = `${under}>${el.tagName}${n}`
+        }
+        found.set(el, key)
+        walk(el, key)
+      }
+    }
+    found.set(document.body, 'body')
+    walk(document.body, 'body')
+    return found
+  }
+
+  const digest = (value: unknown) => {
+    // Addresses of the page as it was differ only by where they are served from.
+    const all = JSON.stringify(value).replaceAll('~before/', '')
+    let hash = 0
+    for (let i = 0; i < all.length; i++) hash = (Math.imul(hash, 31) + all.charCodeAt(i)) | 0
+    return `${all.length}:${hash}`
+  }
+
+  /**
+   * The page as it renders, in a few letters, and whether it shows any of the files named. With
+   * `detail`, the same of each element, so that two versions tell which differ.
+   */
+  const fingerprint = async (files: string[], detail: boolean) => {
+    await settled
+    if (document.readyState !== 'complete') await new Promise((done) => addEventListener('load', done, { once: true }))
+    await document.fonts.ready
+    await pause(500)
+    // What moves is compared where it ends.
+    for (const animation of document.getAnimations()) {
+      try {
+        animation.finish()
+      } catch {
+        animation.pause()
+        animation.currentTime = 0
+      }
+    }
+    const seen: unknown[] = []
+    const items: string[][] = []
+    const named = detail ? keys() : undefined
+    for (const el of [document.documentElement, document.body, ...document.body.querySelectorAll('*')]) {
+      if (el.matches('script, style, .map-marker, .map-note') || !el.getClientRects().length) continue
+      const { x, y, width, height } = el.getBoundingClientRect()
+      // The space between tags says nothing: one more child brings one more of it.
+      const own = [...el.childNodes].flatMap((n) => (n.nodeType === 3 && n.textContent!.trim()) || [])
+      const field = el as HTMLInputElement
+      const content: unknown[] = [el.tagName, own.join(' '), field.value, field.checked]
+      content.push(...['src', 'placeholder', 'd', 'points'].map((n) => el.getAttribute(n)))
+      const looks: string[] = []
+      for (const pseudo of [null, '::before', '::after']) {
+        const style = getComputedStyle(el, pseudo)
+        if (!pseudo || style.content !== 'none')
+          looks.push(style.content, ...LOOKS.map((n) => style.getPropertyValue(n)))
+      }
+      seen.push([x + scrollX, y + scrollY, width, height].map(Math.round), content, looks)
+      const key = named?.get(el)
+      if (!key) continue
+      const parent = el === document.body ? '' : named!.get(el.parentElement!)!
+      const around = el.parentElement!.getBoundingClientRect()
+      const at = [x - around.x, y - around.y, width, height].map(Math.round)
+      // The size of what holds others follows from them.
+      items.push([key, parent, digest(content), digest([looks, el.children.length ? 0 : at.slice(2)]), String(at)])
+    }
+    const all = JSON.stringify(seen)
+    const uses = files.some((file) => all.includes(encodeURI(file.slice(file.lastIndexOf('/') + 1))))
+    send({ type: 'print', print: digest(seen), uses, ...(detail && { items }) })
+  }
+
+  /** Brings the first element framed as changed into view, once the state is reached. */
+  const showChange = async () => {
+    await settled
+    if (document.readyState !== 'complete') await new Promise((done) => addEventListener('load', done, { once: true }))
+    await pause(300)
+    paint()
+    const framed = [...document.querySelectorAll('[data-map-changed]')].filter((el) => el.getClientRects().length)
+    const first = framed.find((el) => el.getBoundingClientRect().height < innerHeight) ?? framed[0]
+    const box = first?.getBoundingClientRect()
+    if (box && (box.top < 0 || box.bottom > innerHeight)) first.scrollIntoView({ block: 'center' })
+  }
+  let shownChange = ''
+  let printed = false
+
   const observer = new MutationObserver(() => requestAnimationFrame(() => paint()))
   /** Marks what the app wants marked. Again whenever the page changes. */
   const paint = () => {
@@ -488,8 +660,11 @@ const bridge = () => {
       el.removeAttribute('data-map-hidden')
       el.setAttribute('hidden', '')
     }
-    if (config.reveal) original.forEach(reveal)
     for (const id of (config.changed as string[]) ?? []) byId(id)?.setAttribute('data-map-changed', '')
+    const differing = new Set((config.changes as string[]) ?? [])
+    if (differing.size) {
+      for (const [el, key] of keys()) if (differing.has(key)) el.setAttribute('data-map-changed', '')
+    }
     for (const at of (config.picked as At[]) ?? []) find(at)?.setAttribute('data-map-picked', '')
     const selected = config.selected ? find(config.selected as At) : null
     if (selected) {
@@ -527,7 +702,11 @@ const bridge = () => {
       // Last, so that they are the ones to make way.
       ...parts,
     ])
-    const report = JSON.stringify({ missing })
+    const changed = config.changed as string[] | undefined
+    const report = JSON.stringify({
+      missing,
+      ...(changed && { changed: changed.some((id) => byId(id)?.getClientRects().length) }),
+    })
     if (report !== told) {
       told = report
       send({ type: 'located', ...JSON.parse(report) })
@@ -587,6 +766,15 @@ const bridge = () => {
       return
     }
     config = event.data
+    if (config.print && !printed) {
+      printed = true
+      void fingerprint(config.print as string[], !!config.detail)
+    }
+    const changes = JSON.stringify(config.changes ?? '')
+    if (changes !== shownChange) {
+      shownChange = changes
+      if (config.changes) void showChange()
+    }
     mode = (config.mode as string) ?? mode
     if (mode !== 'comment' && !frozen) frame(null)
     const freezing = config.freeze as boolean | undefined
@@ -600,7 +788,10 @@ const bridge = () => {
   })
 
   addEventListener('DOMContentLoaded', () => {
-    original = [...document.querySelectorAll('body [hidden]')]
+    // Once, after the scripts of the project have run: the page can be used from there.
+    if (state) settled = enter(state)
+    // For the browser that measures the layout, which has no app to tell it.
+    host.mapSettled = settled
     // A component's demo page shows one variant, which is what elements in it are found by.
     const variant = query.get('variant')
     // Dots behind a component tell it apart from the page it happens to be on.

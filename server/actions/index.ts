@@ -1,11 +1,16 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { z } from 'zod'
 import type { SystemItem } from '../../shared/types.ts'
 import { config } from '../config.ts'
 import { componentComments, listComments, withImplemented } from '../services/comments.ts'
 import { readMap } from '../services/map.ts'
 import { AppError } from '../lib/errors.ts'
+import { attr, bodyElements, childElements, signature } from '../lib/html.ts'
+import { screenNames, screenPath } from '../services/screens.ts'
 import { isProject, projectRoot } from '../services/project.ts'
-import { listPrompts, recordCall, recordFailure } from '../services/prompts.ts'
+import { keepBefore, renderedFiles } from '../services/before.ts'
+import { amendCall, listPrompts, recordCall, recordFailure } from '../services/prompts.ts'
 import { guarded } from '../services/seen.ts'
 import { isSystemFile } from '../services/system.ts'
 import { changedSince, snapshot } from '../services/snapshot.ts'
@@ -83,8 +88,41 @@ function systemComments() {
   }
 }
 
+/** Of each element on the screens: what it looks like, and which elements it holds. */
+function screenElements(root: string) {
+  const found = new Map<string, { look: string; held: string[] }>()
+  for (const name of screenNames(root)) {
+    for (const el of bodyElements(fs.readFileSync(path.join(root, screenPath(name)), 'utf8'))) {
+      const id = attr(el, 'data-map-id')
+      const held = childElements(el).flatMap((child) => attr(child, 'data-map-id') ?? [])
+      if (id) found.set(id, { look: signature(el), held })
+    }
+  }
+  return found
+}
+
+/** The elements added or changed, and those something was taken out of. */
+function changedElements(before: ReturnType<typeof screenElements>, after: ReturnType<typeof screenElements>) {
+  return [...after]
+    .filter(([id, el]) => before.get(id)?.look !== el.look || before.get(id)!.held.some((child) => !after.has(child)))
+    .map(([id]) => id)
+    .slice(0, 300)
+}
+
+/** Arguments that ask a read for a part only. */
+const NARROWING = ['element', 'screen', 'group', 'parts', 'detail']
+
+/** Adds to the record of a call what is known once its answer is put together. */
+export type Amend = (seen: Parameters<typeof amendCall>[2]) => void
+
 /** Runs a call of an agent on the project it names, and records it under the message it came from. */
-function runForAgent(name: string, args: unknown, parsed: object, run: () => unknown): unknown {
+function runForAgent(
+  name: string,
+  args: unknown,
+  parsed: object,
+  run: () => unknown,
+  recorded?: (amend: Amend) => void,
+): unknown {
   const given = (args ?? {}) as Record<string, unknown>
   const { prompt, replyingTo } = given
   if (typeof prompt !== 'string' || !prompt.trim()) throw new AppError('promptNeeded')
@@ -113,6 +151,11 @@ function runForAgent(name: string, args: unknown, parsed: object, run: () => unk
     const home = project ?? (ofSystem ? config.systemDir : null)
     const before = project ? snapshot(project) : new Map<string, string>()
     const said = parsed as Record<string, unknown>
+    const rendered = project && !READS.test(name) ? renderedFiles(project) : undefined
+    const elements = project && !READS.test(name) ? screenElements(project) : undefined
+    const statesOf = () =>
+      name === 'set_states' && isOpen() ? (readMap(current()).states?.[said.screen as string] ?? []) : []
+    const states = new Set(statesOf().map((state) => JSON.stringify(state)))
     // Looked up before the call too: a removed step is gone after it.
     const step = (id: unknown) =>
       isOpen() && name.endsWith('_interaction') ? readMap(current()).interactions.find((i) => i.id === id) : undefined
@@ -141,7 +184,10 @@ function runForAgent(name: string, args: unknown, parsed: object, run: () => unk
       const ids = (result as { ids?: string[] } | undefined)?.ids ?? []
       if (ids.length > 1) more = ` +${ids.length - 1}`
       const about = removed ?? step(ids[0] ?? (result as { interaction?: { id: string } } | undefined)?.interaction?.id)
-      const target = ['file', 'screen', 'name', 'element', 'id'].map((k) => said[k]).find((v) => typeof v === 'string')
+      const several = Array.isArray(said.files) && name === 'read_file' ? (said.files as string[]) : undefined
+      const target =
+        several?.[0] ??
+        ['file', 'screen', 'name', 'element', 'id'].map((k) => said[k]).find((v) => typeof v === 'string')
       // Both names, so that the app can follow what a person is looking at.
       const to = name === 'rename_screen' ? (said.to as string) : undefined
       const what = about
@@ -153,7 +199,11 @@ function runForAgent(name: string, args: unknown, parsed: object, run: () => unk
           ? { label: said.summary as string }
           : name === 'sync_design_system'
             ? { synced: (result as { changed: SystemItem[] }).changed }
-            : { target: target as string | undefined, ...(to && { to, label: `${target as string} → ${to}` }) }
+            : {
+                target: target as string | undefined,
+                ...(to && { to, label: `${target as string} → ${to}` }),
+                ...(several && several.length > 1 && { label: several.join(', ') }),
+              }
       // Set only when the call was about the design system.
       let system: string[] | undefined
       if (systemBefore && commented) {
@@ -164,7 +214,15 @@ function runForAgent(name: string, args: unknown, parsed: object, run: () => unk
         // Without a project the call can only be about the system, changed or not.
         if (files.length || taken || handled || (!project && writesSystem(name, parsed))) system = files
       }
-      recordCall(
+      const altered = elements ? changedElements(elements, screenElements(root)) : []
+      const declared = statesOf()
+        .filter((state) => !states.has(JSON.stringify(state)))
+        .map((state) => state.name)
+      // The message's own turn tells it apart from the same words sent again later.
+      const turn = typeof given.turn === 'string' ? given.turn : JSON.stringify([prompt, replyingTo.trim()])
+      if (rendered && root === project)
+        keepBefore(root, turn, rendered, { screen: said.screen as string, names: declared })
+      const entry = recordCall(
         root,
         { prompt, replyingTo: replyingTo.trim(), turn: typeof given.turn === 'string' ? given.turn : undefined },
         name,
@@ -172,12 +230,24 @@ function runForAgent(name: string, args: unknown, parsed: object, run: () => unk
         root === config.systemDir ? [] : changedSince(before, root),
         changes ? [...new Set(implemented(root))].filter((id) => !done.has(id)) : [],
         system,
+        {
+          // As the agent gets it.
+          size: (typeof result === 'string' ? result : JSON.stringify(result ?? null)).length,
+          narrowed: READS.test(name) && NARROWING.some((key) => said[key] !== undefined && said[key] !== false),
+          elements: altered,
+          states: declared,
+        },
       )
+      recorded?.((seen) => amendCall(root, entry, seen))
       if (name === 'report_done') closeTurns(prompt, replyingTo)
     }
     return result
   })
 }
+
+/** A part of a call that failed beside an answer that did not, as a layout that was not measured. */
+export const noteFailure = (name: string, args: unknown, message: string) =>
+  keepFailure(name, args, new AppError('layoutNotMeasured', { message }))
 
 /**
  * Keeps a failed call with the project it named, or with the open one when it named none, so that
@@ -210,12 +280,42 @@ function keepFailure(name: string, args: unknown, error: unknown) {
   }
 }
 
+/**
+ * A client with an earlier list of the tools sends what it does not know of as text: an object or
+ * a list written as JSON is taken as what it says.
+ */
+function decoded(name: string, args: unknown): unknown {
+  if (!Object.hasOwn(actions, name) || !args || typeof args !== 'object') return args
+  const { properties = {} } = z.toJSONSchema(actions[name].input, { io: 'input' }) as {
+    properties?: Record<string, { type?: string; anyOf?: { type?: string }[] }>
+  }
+  const next = { ...(args as Record<string, unknown>) }
+  for (const [key, { type, anyOf }] of Object.entries(properties)) {
+    const value = next[key]
+    const nested = [type, ...(anyOf ?? []).map((a) => a.type)].some((t) => t === 'object' || t === 'array')
+    if (type === 'boolean' && (value === 'true' || value === 'false')) next[key] = value === 'true'
+    if (!nested || typeof value !== 'string') continue
+    try {
+      const found: unknown = JSON.parse(value)
+      if (found && typeof found === 'object') next[key] = found
+    } catch {
+      // Left as it is, to be refused or taken as text.
+    }
+  }
+  return next
+}
+
 /** Runs one action for the app or an agent, and keeps what an agent could not do. */
-export function runAction(name: string, args: unknown, source: 'app' | 'mcp'): unknown {
+export function runAction(
+  name: string,
+  args: unknown,
+  source: 'app' | 'mcp',
+  recorded?: (amend: Amend) => void,
+): unknown {
   let given = args
   try {
-    if (source === 'mcp') given = withMessage(args)
-    return perform(name, given, source)
+    if (source === 'mcp') given = decoded(name, withMessage(args))
+    return perform(name, given, source, recorded)
   } catch (error) {
     if (source === 'mcp') keepFailure(name, given, error)
     throw error
@@ -223,13 +323,13 @@ export function runAction(name: string, args: unknown, source: 'app' | 'mcp'): u
 }
 
 /** Runs the action, then records what it changed. */
-function perform(name: string, args: unknown, source: 'app' | 'mcp'): unknown {
+function perform(name: string, args: unknown, source: 'app' | 'mcp', recorded?: (amend: Amend) => void): unknown {
   const action = Object.hasOwn(actions, name) ? actions[name] : undefined
   if (!action || (source === 'mcp' && !action.mcp)) throw new AppError('unknownAction', {}, 404)
   const parsed = action.input.safeParse(args ?? {})
   if (!parsed.success) throw new AppError('invalidInput', { detail: z.prettifyError(parsed.error) })
   const run = () => action.run(parsed.data as never, source)
-  const result = source === 'mcp' ? runForAgent(name, args, parsed.data, run) : run()
+  const result = source === 'mcp' ? runForAgent(name, args, parsed.data, run, recorded) : run()
   if (source === 'app' && isOpen()) sync()
   // The design system can change with no project open.
   notify()

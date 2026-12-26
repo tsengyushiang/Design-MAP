@@ -4,7 +4,7 @@ import { Icon } from '../../components/Icon.tsx'
 import { Preview, type PreviewMessage } from '../../components/Preview.tsx'
 import { DeviceButtons } from './DeviceButtons.tsx'
 import type { Mode } from './types.ts'
-import { ViewToggles } from './ViewToggles.tsx'
+import { ViewToggles, type States } from './ViewToggles.tsx'
 
 interface Props {
   /** The page shown, inside the project, or the design system with version "system". */
@@ -32,10 +32,10 @@ interface Props {
   componentCount?: number
   tagged?: boolean
   onTagged?: (tagged: boolean) => void
-  /** Elements of the screen that start hidden, and whether to show them. */
-  hiddenCount?: number
-  reveal?: boolean
-  onReveal?: (reveal: boolean) => void
+  /** Declared states of the screen, and which of them shows. */
+  states?: States
+  /** Shown in place of the preview and its tools. */
+  board?: ReactNode
   /** Shown above the preview. */
   notice?: ReactNode
   /** Shown below the preview. */
@@ -48,7 +48,7 @@ interface Props {
 }
 
 export function Stage(props: Props) {
-  const { width, mode, frozen, hiddenCount = 0 } = props
+  const { width, mode, frozen } = props
   const { t } = useTranslation()
   return (
     <section className="stage">
@@ -58,58 +58,60 @@ export function Stage(props: Props) {
         <ViewToggles
           steps={{ count: props.stepCount ?? 0, on: !!props.marked, onChange: (on) => props.onMarked?.(on) }}
           components={{ count: props.componentCount ?? 0, on: !!props.tagged, onChange: (on) => props.onTagged?.(on) }}
-          hidden={{ count: hiddenCount, on: !!props.reveal, onChange: (on) => props.onReveal?.(on) }}
+          states={props.states}
         />
       </div>
-      <div className={frozen ? 'canvas is-frozen' : 'canvas'}>
-        <Preview
-          path={props.path}
-          version={props.version}
-          query={props.query}
-          revision={props.revision}
-          reload={props.reload}
-          width={width}
-          title={t('screens.preview')}
-          config={props.config}
-          onMessage={props.onMessage}
-        />
-        {frozen && (
-          <span className="chip frozen frozen-badge" role="status">
-            <Icon name="snowflake" /> {t('screens.frozen')}
-          </span>
-        )}
-        <div className="float-tools" role="toolbar">
-          {props.tools}
-          {!props.viewOnly && (
-            <>
-              <button
-                className={mode === 'comment' ? 'primary' : 'ghost'}
-                aria-pressed={mode === 'comment'}
-                title={t('screens.annotateKey')}
-                aria-keyshortcuts="C"
-                onClick={() => props.onMode(mode === 'comment' ? 'preview' : 'comment')}
-              >
-                <Icon name="pencil" /> {t('screens.commentMode')} <kbd aria-hidden="true">C</kbd>
-              </button>
-              <button
-                className={frozen ? 'primary' : 'ghost'}
-                aria-pressed={frozen}
-                title={t('screens.freezeKey')}
-                aria-keyshortcuts="F F2"
-                onClick={() => props.onFreeze(!frozen)}
-              >
-                <Icon name="snowflake" /> {t('screens.freeze')} <kbd aria-hidden="true">F</kbd>
-              </button>
-              <button className="ghost comment-page" onClick={props.onCompose}>
-                <Icon name="comments" /> {t('screens.commentPage')}
-              </button>
-            </>
+      {props.board ?? (
+        <div className={frozen ? 'canvas is-frozen' : 'canvas'}>
+          <Preview
+            path={props.path}
+            version={props.version}
+            query={props.query}
+            revision={props.revision}
+            reload={props.reload}
+            width={width}
+            title={t('screens.preview')}
+            config={props.config}
+            onMessage={props.onMessage}
+          />
+          {frozen && (
+            <span className="chip frozen frozen-badge" role="status">
+              <Icon name="snowflake" /> {t('screens.frozen')}
+            </span>
           )}
-          <button className="ghost" onClick={props.onReload}>
-            <Icon name="reload" /> {t('screens.reload')}
-          </button>
+          <div className="float-tools" role="toolbar">
+            {props.tools}
+            {!props.viewOnly && (
+              <>
+                <button
+                  className={mode === 'comment' ? 'primary' : 'ghost'}
+                  aria-pressed={mode === 'comment'}
+                  title={t('screens.annotateKey')}
+                  aria-keyshortcuts="C"
+                  onClick={() => props.onMode(mode === 'comment' ? 'preview' : 'comment')}
+                >
+                  <Icon name="pencil" /> {t('screens.commentMode')} <kbd aria-hidden="true">C</kbd>
+                </button>
+                <button
+                  className={frozen ? 'primary' : 'ghost'}
+                  aria-pressed={frozen}
+                  title={t('screens.freezeKey')}
+                  aria-keyshortcuts="F F2"
+                  onClick={() => props.onFreeze(!frozen)}
+                >
+                  <Icon name="snowflake" /> {t('screens.freeze')} <kbd aria-hidden="true">F</kbd>
+                </button>
+                <button className="ghost comment-page" onClick={props.onCompose}>
+                  <Icon name="comments" /> {t('screens.commentPage')}
+                </button>
+              </>
+            )}
+            <button className="ghost" onClick={props.onReload}>
+              <Icon name="reload" /> {t('screens.reload')}
+            </button>
+          </div>
         </div>
-      </div>
+      )}
       {props.children}
     </section>
   )
