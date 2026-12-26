@@ -192,38 +192,7 @@ export interface SystemItem {
   words?: Record<string, string>
 }
 
-/** What the last message that changed how screens show did, for comparing before and after. */
-export interface LastChange {
-  /** File to whether it was there before; the others are as they were. */
-  files: Record<string, boolean>
-  /** Screen name to the states declared anew. */
-  states: Record<string, string[]>
-}
-
-/** One state to open of a changed screen; '' is the screen as it starts. */
-export interface ChangedState {
-  name: string
-  /** The message declared it, on a screen there was before. */
-  added?: boolean
-  /** IDs of the screen's elements that the message added or changed. */
-  elements?: string[]
-}
-
-/** What of a screen changed. `shared`: a file it shares did, so it may look different. */
-export type ChangeKind = 'content' | 'style' | 'script' | 'shared'
-
-/** The screens that the last message changed, or may have, told from the files. */
-export interface Changes {
-  /** When that message was sent, and what its agent said it did. */
-  time?: string
-  summary?: string
-  /** `made`: the message made the screen. */
-  screens: { screen: string; made?: boolean; what: ChangeKind[]; states: ChangedState[] }[]
-  unchanged: number
-}
-
 export interface State {
-  lastChange?: LastChange
   /** Screens of the open project that do not follow the design system. */
   violations: Record<string, Problem[]>
   /** Differ whenever a file of the project, or of the design system, does. */
@@ -241,7 +210,6 @@ export interface State {
   failedAt: string
   /** That call, or null. */
   failure: Failure | null
-  dataDir: string | null
   projects: string[]
   path: string | null
   name: string
@@ -308,10 +276,6 @@ export interface ToolCall {
   ms?: number
   /** Set on a report of one part, with more of the message to follow. */
   more?: boolean
-  /** IDs of the screen elements the call added or changed. */
-  elements?: string[]
-  /** Screen states the call declared or changed. */
-  states?: string[]
   /** The comments that showed as implemented with this call. */
   comments?: string[]
   /** Set when the call was about the design system, with the files of it that changed. */

@@ -57,7 +57,7 @@ export function fillAddress(name: string) {
   history.replaceState(null, '', projectHref(name, rest || 'overview'))
 }
 
-/** To the project opened last, as when the one shown is gone. */
+/** To another project, as when the one shown is gone. */
 export function leaveProject() {
   viewing = null
   location.hash = '#overview'

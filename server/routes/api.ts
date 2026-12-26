@@ -5,15 +5,24 @@ import { requireTrusted, requireTrustedFile } from '../middleware/security.ts'
 import { exportProject, restoreProject } from '../services/archive.ts'
 import { projectRoot } from '../services/project.ts'
 import { zipFolder } from '../services/delivery.ts'
-import { changedScreens } from '../services/changes.ts'
 import { config } from '../config.ts'
 import { listPrompts, systemRecords, withFailures } from '../services/prompts.ts'
-import { current, getState, isOpen, openProject, projectDirs, subscribe, viewing } from '../services/workspace.ts'
+import {
+  current,
+  firstProject,
+  getState,
+  isOpen,
+  projectDirs,
+  subscribe,
+  sync,
+  viewing,
+} from '../services/workspace.ts'
 
 export const apiRouter = Router()
 
-/** On the project the page names, or else on the one opened last. */
-const scoped = <T>(name: unknown, run: () => T): T => (typeof name === 'string' && name ? viewing(name, run) : run())
+/** On the project the page names, or else on the first there is. */
+const scoped = <T>(name: unknown, run: () => T): T =>
+  viewing(typeof name === 'string' && name ? name : firstProject(), run)
 const header = (req: Request) => decodeURIComponent(req.get('x-map-project') ?? '')
 
 apiRouter.get('/state', (req, res) => void res.json(scoped(header(req), getState)))
@@ -23,11 +32,6 @@ apiRouter.get('/history', (req, res) => {
   if (req.query.system !== undefined)
     return void res.json(systemRecords([config.systemDir, ...projectDirs()]).slice(-100))
   scoped(header(req), () => res.json(isOpen() ? withFailures(current(), listPrompts(current())).slice(-100) : []))
-})
-
-/** The screens the last message changed, or may have. */
-apiRouter.get('/changes', (req, res) => {
-  scoped(header(req), () => res.json(isOpen() ? changedScreens(current()) : { screens: [], unchanged: 0 }))
 })
 
 apiRouter.get('/events', (_req, res) => {
@@ -58,8 +62,10 @@ const file = express.raw({ type: 'application/octet-stream', limit: '200mb' })
 apiRouter.post('/import', requireTrustedFile, file, (req, res) => {
   const root = projectRoot(config.dataDir, String(req.query.name ?? ''))
   restoreProject(root, req.body)
-  openProject(root)
-  res.json({ result: null, state: getState() })
+  viewing(path.basename(root), () => {
+    sync()
+    res.json({ result: null, state: getState() })
+  })
 })
 
 apiRouter.post('/:action', requireTrusted, (req, res) => {

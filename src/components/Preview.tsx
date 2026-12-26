@@ -5,18 +5,7 @@ import { featurePath } from '../features/shell/screenLink.ts'
 
 export interface PreviewMessage {
   type:
-    | 'ready'
-    | 'select'
-    | 'key'
-    | 'frozen'
-    | 'located'
-    | 'scrolled'
-    | 'marker'
-    | 'unpick'
-    | 'anchor'
-    | 'away'
-    | 'miss'
-    | 'print'
+    'ready' | 'select' | 'key' | 'frozen' | 'located' | 'scrolled' | 'marker' | 'unpick' | 'anchor' | 'away' | 'miss'
   /** The screen the page now shows: links inside it lead to others. */
   screen: string
   /** The file of the page it now shows. */
@@ -41,11 +30,6 @@ export interface PreviewMessage {
   state: string
   /** Markers whose element is not on screen. */
   missing: string[]
-  /** Whether a changed element is on screen, when told of some. */
-  changed?: boolean
-  /** How the page renders, when asked to tell, and whether it shows any of the files asked about. */
-  print: string
-  uses: boolean
   /** Clicks since the page loaded. */
   trail: Locator[]
   items: { kind: string; variant: string; style: string; id: string; text: string }[]
@@ -67,8 +51,6 @@ interface Props {
   onMessage?: (message: PreviewMessage) => void
   /** Starts with nothing stored and keeps nothing, as one picture among others. */
   isolated?: boolean
-  /** The page as it was before the last message that changed anything. */
-  before?: boolean
 }
 
 /** What the pages of each project stored: theirs from one page, tab and reload to the next. */
@@ -103,7 +85,6 @@ export function Preview({
   config,
   onMessage,
   isolated,
-  before,
 }: Props) {
   const frame = useRef<HTMLIFrameElement>(null)
   const ready = useRef(false)
@@ -130,7 +111,7 @@ export function Preview({
   }, [path])
 
   const project = viewed()
-  const own = project ? `~p/${encodeURIComponent(project)}/${before ? '~before/' : ''}` : ''
+  const own = project ? `~p/${encodeURIComponent(project)}/` : ''
   const prefix = version ? `~${version}/` : own
   const owner = useRef(prefix)
   owner.current = prefix

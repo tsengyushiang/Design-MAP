@@ -1,41 +1,36 @@
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { State } from '../../../shared/types.ts'
 import type { Act } from '../../api/types.ts'
 import { projectHref } from '../shell/address.ts'
-import { AREA_HOME } from '../shell/pages.ts'
 
-/** Creates a project. Without a data folder a project is a path, which can also be opened. */
-export function ProjectForm({ state, act }: { state: State; act: Act }) {
+export function ProjectForm({ act }: { act: Act }) {
   const { t } = useTranslation()
   const id = useId()
-  const [path, setPath] = useState('')
+  const [name, setName] = useState('')
   /** Into the project, once there is one. */
-  const enter = async (action: 'create_project' | 'open_project') => {
-    if ((await act(action, { path })) === undefined) return
-    // A project in the data folder has an address of its own.
-    location.hash = state.dataDir ? projectHref(path) : AREA_HOME.project
+  const create = async () => {
+    if ((await act('create_project', { path: name })) !== undefined) location.hash = projectHref(name)
   }
-  const label = t(state.dataDir ? 'app.projectName' : 'app.projectPath')
 
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault()
-        void enter('create_project')
+        void create()
       }}
     >
       <label htmlFor={id}>{t('app.newProject')}</label>
       <div className="row">
-        <input id={id} className="grow" placeholder={label} value={path} onChange={(e) => setPath(e.target.value)} />
-        <button className="primary" disabled={!path.trim()}>
+        <input
+          id={id}
+          className="grow"
+          placeholder={t('app.projectName')}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <button className="primary" disabled={!name.trim()}>
           {t('app.create')}
         </button>
-        {!state.dataDir && (
-          <button type="button" disabled={!path.trim()} onClick={() => void enter('open_project')}>
-            {t('app.open')}
-          </button>
-        )}
       </div>
     </form>
   )

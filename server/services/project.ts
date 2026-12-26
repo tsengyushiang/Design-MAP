@@ -6,13 +6,9 @@ import { writeIndex } from './screens.ts'
 import { defaultTerminology, projectFiles } from './templates.ts'
 
 /** Turns what the user typed into a project folder. */
-export function projectRoot(dataDir: string | null, input: string): string {
-  if (!dataDir) {
-    if (!path.isAbsolute(input)) throw new AppError('fullPathNeeded')
-    return path.resolve(input)
-  }
-  if (!/^[^./\\][^/\\]*$/.test(input)) throw new AppError('badProjectName')
-  return path.join(dataDir, input)
+export function projectRoot(dataDir: string, name: string): string {
+  if (!/^[^./\\][^/\\]*$/.test(name)) throw new AppError('badProjectName')
+  return path.join(dataDir, name)
 }
 
 /** The design system is copied in next, by applySystem. */

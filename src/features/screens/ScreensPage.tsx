@@ -5,7 +5,6 @@ import type { PreviewMessage } from '../../components/Preview.tsx'
 import { usePageRevision } from '../../components/usePageRevision.ts'
 import { nameScreen, screenInAddress } from '../shell/address.ts'
 import { featurePath } from '../shell/screenLink.ts'
-import { ChangeBar, ChangeList } from './ChangeList.tsx'
 import { Commenting } from './Commenting.tsx'
 import { useComponentMarks } from './componentMarks.ts'
 import { FirstHint } from './FirstHint.tsx'
@@ -14,7 +13,6 @@ import { ScreenList } from './ScreenList.tsx'
 import { Stage } from './Stage.tsx'
 import { StateBoard } from './StateBoard.tsx'
 import { useStepMarks } from './stepText.ts'
-import { useLastChange } from './useLastChange.ts'
 import { useStates } from './useStates.ts'
 import { useMarking } from './useMarking.ts'
 import { Violations } from './Violations.tsx'
@@ -31,8 +29,6 @@ export function ScreensPage({ state, act }: PageProps) {
   /** Tags every copy of a component on the screen. */
   const [tagged, setTagged] = useState(false)
   const [missing, setMissing] = useState<string[]>([])
-  /** The list of what the last message changed takes the place of the preview. */
-  const change = useLastChange(state)
   const { map } = state
   // A screen that was renamed while looked at is still the one to show.
   const gone = !!screen && !map.screens.some((s) => s.id === screen)
@@ -107,18 +103,7 @@ export function ScreensPage({ state, act }: PageProps) {
 
   const parts = componentMarks(state.projectComponents, active.id)
 
-  const openChange = (index: number) => {
-    const { screen: on, name } = change.entries[index]
-    change.open(index)
-    go(on)
-    views.showView(on, name)
-  }
-  const entry = change.at === null ? undefined : change.entries[change.at]
-  // Framed only while what shows is what was opened.
-  const differing = entry?.screen === active.id && entry.name === (views.view ?? '') ? entry.elements : undefined
-
   const showComment = (c: Comment) => {
-    change.leave()
     setScreen(c.screen)
     marking.show(c, c.screen)
     views.showView(c.screen, c.view)
@@ -126,59 +111,44 @@ export function ScreensPage({ state, act }: PageProps) {
 
   return (
     <main className="screens">
-      <ScreenList
-        state={state}
-        active={active.id}
-        listing={change.listing}
-        onList={() => change.list(!change.listing)}
-        onOpen={(name) => {
-          change.leave()
-          go(name)
+      <ScreenList state={state} active={active.id} onOpen={go} />
+      <Stage
+        {...marking.stage}
+        path={featurePath(active.id)}
+        revision={revision}
+        reload={marking.reload}
+        query={views.query}
+        config={{
+          ...marking.config(commentsOn(active.id)),
+          actions: marked,
+          steps: marks(map.interactions, active.id),
+          parts: tagged ? parts : [],
         }}
+        stepCount={map.interactions.filter((i) => i.from === active.id).length}
+        marked={marked}
+        onMarked={setMarked}
+        componentCount={parts.length}
+        tagged={tagged}
+        onTagged={setTagged}
+        states={views.toggle}
+        board={
+          views.board ? (
+            <StateBoard
+              key={active.id}
+              state={state}
+              screen={active.id}
+              onOpen={(name) => views.showView(active.id, name)}
+            />
+          ) : undefined
+        }
+        onCompose={marking.compose}
+        onMessage={onMessage}
+        notice={
+          <>
+            <Violations key={active.id} problems={state.violations[active.id] ?? []} />
+          </>
+        }
       />
-      {change.listing ? (
-        <ChangeList state={state} change={change} onOpen={openChange} />
-      ) : (
-        <Stage
-          {...marking.stage}
-          path={featurePath(active.id)}
-          revision={revision}
-          reload={marking.reload}
-          query={views.query}
-          config={{
-            ...marking.config(commentsOn(active.id)),
-            actions: marked,
-            steps: marks(map.interactions, active.id),
-            parts: tagged ? parts : [],
-            changes: differing,
-          }}
-          stepCount={map.interactions.filter((i) => i.from === active.id).length}
-          marked={marked}
-          onMarked={setMarked}
-          componentCount={parts.length}
-          tagged={tagged}
-          onTagged={setTagged}
-          states={views.toggle}
-          board={
-            views.board ? (
-              <StateBoard
-                key={active.id}
-                state={state}
-                screen={active.id}
-                onOpen={(name) => views.showView(active.id, name)}
-              />
-            ) : undefined
-          }
-          onCompose={marking.compose}
-          onMessage={onMessage}
-          notice={
-            <>
-              <ChangeBar change={change} onOpen={openChange} />
-              <Violations key={active.id} problems={state.violations[active.id] ?? []} />
-            </>
-          }
-        />
-      )}
       <Commenting
         marking={marking}
         state={state}

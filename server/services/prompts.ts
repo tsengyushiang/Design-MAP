@@ -161,12 +161,7 @@ export function recordCall(
   files: string[],
   comments: string[] = [],
   system?: string[],
-  {
-    size,
-    narrowed,
-    elements,
-    states,
-  }: { size?: number; narrowed?: boolean; elements?: string[]; states?: string[] } = {},
+  { size, narrowed }: { size?: number; narrowed?: boolean } = {},
 ) {
   const records = listPrompts(root)
   const now = new Date()
@@ -216,8 +211,6 @@ export function recordCall(
       ...(system && { system }),
       ...(size !== undefined && { size }),
       ...(narrowed && { narrowed }),
-      ...(elements?.length && { elements }),
-      ...(states?.length && { states }),
     },
   ]
   if (changed.length) {

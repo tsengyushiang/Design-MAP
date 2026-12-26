@@ -533,91 +533,17 @@ const bridge = () => {
     tip()
   })
 
-  /** What makes an element look as it does. Outlines are left out: the marks of the app are outlines. */
-  const LOOKS =
-    'color background-color background-image border-top border-right border-bottom border-left border-radius box-shadow font text-align text-decoration-line opacity visibility z-index transform filter fill stroke'.split(
-      ' ',
-    )
-
-  const digest = (value: unknown) => {
-    // Addresses of the page as it was differ only by where they are served from.
-    const all = JSON.stringify(value).replaceAll('~before/', '')
-    let hash = 0
-    for (let i = 0; i < all.length; i++) hash = (Math.imul(hash, 31) + all.charCodeAt(i)) | 0
-    return `${all.length}:${hash}`
-  }
-
-  /** The page as it renders, in a few letters, and whether it shows any of the files named. */
-  const fingerprint = async (files: string[]) => {
-    await settled
-    if (document.readyState !== 'complete') await new Promise((done) => addEventListener('load', done, { once: true }))
-    await document.fonts.ready
-    await pause(500)
-    // What moves is compared where it ends.
-    for (const animation of document.getAnimations()) {
-      try {
-        animation.finish()
-      } catch {
-        animation.pause()
-        animation.currentTime = 0
-      }
-    }
-    const seen: unknown[] = []
-    for (const el of [document.documentElement, document.body, ...document.body.querySelectorAll('*')]) {
-      if (el.matches('script, style, .map-marker, .map-note') || !el.getClientRects().length) continue
-      const { x, y, width, height } = el.getBoundingClientRect()
-      // The space between tags says nothing: one more child brings one more of it.
-      const own = [...el.childNodes].flatMap((n) => (n.nodeType === 3 && n.textContent!.trim()) || [])
-      const field = el as HTMLInputElement
-      const content: unknown[] = [el.tagName, own.join(' '), field.value, field.checked]
-      content.push(...['src', 'placeholder', 'd', 'points'].map((n) => el.getAttribute(n)))
-      const looks: string[] = []
-      for (const pseudo of [null, '::before', '::after']) {
-        const style = getComputedStyle(el, pseudo)
-        if (!pseudo || style.content !== 'none')
-          looks.push(style.content, ...LOOKS.map((n) => style.getPropertyValue(n)))
-      }
-      seen.push([x + scrollX, y + scrollY, width, height].map(Math.round), content, looks)
-    }
-    const all = JSON.stringify(seen)
-    const uses = files.some((file) => all.includes(encodeURI(file.slice(file.lastIndexOf('/') + 1))))
-    send({ type: 'print', print: digest(seen), uses })
-  }
-
-  /** Brings the first element framed as changed into view, once the state is reached. */
-  const showChange = async () => {
-    await settled
-    if (document.readyState !== 'complete') await new Promise((done) => addEventListener('load', done, { once: true }))
-    await pause(300)
-    paint()
-    const framed = [...document.querySelectorAll('[data-map-changed]')].filter((el) => el.getClientRects().length)
-    const first = framed.find((el) => el.getBoundingClientRect().height < innerHeight) ?? framed[0]
-    const box = first?.getBoundingClientRect()
-    if (box && (box.top < 0 || box.bottom > innerHeight)) first.scrollIntoView({ block: 'center' })
-  }
-  let shownChange = ''
-  let printed = false
-
   const observer = new MutationObserver(() => requestAnimationFrame(() => paint()))
   /** Marks what the app wants marked. Again whenever the page changes. */
   const paint = () => {
     if (!document.body) return
     observer.disconnect()
-    const names = [
-      'data-map-selected',
-      'data-map-changed',
-      'data-map-picked',
-      'data-map-state',
-      'data-map-action',
-      'data-map-part',
-    ]
+    const names = ['data-map-selected', 'data-map-picked', 'data-map-state', 'data-map-action', 'data-map-part']
     for (const name of names) document.querySelectorAll(`[${name}]`).forEach((el) => el.removeAttribute(name))
     for (const el of document.querySelectorAll('[data-map-hidden]')) {
       el.removeAttribute('data-map-hidden')
       el.setAttribute('hidden', '')
     }
-    for (const id of (config.changed as string[]) ?? []) byId(id)?.setAttribute('data-map-changed', '')
-    for (const id of (config.changes as string[]) ?? []) byId(id)?.setAttribute('data-map-changed', '')
     for (const at of (config.picked as At[]) ?? []) find(at)?.setAttribute('data-map-picked', '')
     const selected = config.selected ? find(config.selected as At) : null
     if (selected) {
@@ -655,11 +581,7 @@ const bridge = () => {
       // Last, so that they are the ones to make way.
       ...parts,
     ])
-    const changed = config.changed as string[] | undefined
-    const report = JSON.stringify({
-      missing,
-      ...(changed && { changed: changed.some((id) => byId(id)?.getClientRects().length) }),
-    })
+    const report = JSON.stringify({ missing })
     if (report !== told) {
       told = report
       send({ type: 'located', ...JSON.parse(report) })
@@ -719,15 +641,6 @@ const bridge = () => {
       return
     }
     config = event.data
-    if (config.print && !printed) {
-      printed = true
-      void fingerprint(config.print as string[])
-    }
-    const changes = JSON.stringify(config.changes ?? '')
-    if (changes !== shownChange) {
-      shownChange = changes
-      if (config.changes) void showChange()
-    }
     mode = (config.mode as string) ?? mode
     if (mode !== 'comment' && !frozen) frame(null)
     const freezing = config.freeze as boolean | undefined
@@ -764,7 +677,6 @@ const STYLE = `
 [data-map-picked] { outline: 3px solid #2563eb !important; outline-offset: 2px; }
 [data-map-selected] { outline: 2px solid #7c3aed !important; outline-offset: 2px; }
 [data-map-action] { outline: 2px dashed #7c3aed !important; outline-offset: 2px; }
-[data-map-changed] { outline: 2px dashed #d97706 !important; outline-offset: 2px; }
 [data-map-part] { outline: 2px solid #0f766e !important; outline-offset: -2px; }
 [data-map-part][data-map-action] { outline: 2px dashed #7c3aed !important; outline-offset: 2px; box-shadow: 0 0 0 2px #0f766e !important; }
 .map-note { position: absolute; z-index: 2147483646; max-width: 260px; padding: 6px 10px; border-radius: 8px; background: #5b21b6; color: #fff; font: 13px/1.5 system-ui, sans-serif; white-space: pre-wrap; pointer-events: none; }

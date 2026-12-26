@@ -20,7 +20,7 @@ export function Tabs({ area, name, state, act }: Route & { state: State; act: Ac
     if (!(await confirm(t('app.confirmDeleteProject', { name: state.name }), t('common.delete')))) return
     if ((await act('delete_project', { path: state.name })) !== undefined) leaveProject()
   }
-  const project = { name: state.name, inFolder: !!state.dataDir, onClose: close }
+  const project = { name: state.name, onClose: close }
   return (
     <>
       <div className="tabs">
@@ -52,16 +52,14 @@ export function Tabs({ area, name, state, act }: Route & { state: State; act: Ac
           <Icon name="archive" />
         </button>
         {/* Here, not in the list of projects: a slip while choosing one must not delete it. */}
-        {state.dataDir && (
-          <button
-            className="ghost icon danger"
-            title={t('app.deleteProject', { name: state.name })}
-            aria-label={t('app.deleteProject', { name: state.name })}
-            onClick={() => void remove()}
-          >
-            <Icon name="remove" />
-          </button>
-        )}
+        <button
+          className="ghost icon danger"
+          title={t('app.deleteProject', { name: state.name })}
+          aria-label={t('app.deleteProject', { name: state.name })}
+          onClick={() => void remove()}
+        >
+          <Icon name="remove" />
+        </button>
       </div>
       {open === 'share' && <ShareDialog {...project} />}
       {open === 'export' && <ExportDialog {...project} />}

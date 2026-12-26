@@ -100,8 +100,7 @@ So that a project can be picked up again, by the same person or someone else.
   same turn are one record. A message sent again with its words, not its turn, joins the record only
   while it is unfinished: within ten minutes, or two hours when nothing else was done since. After
   `report_done`, or later than that, the same words are a new record. A report with `more: true`
-  ends a part, not the message: the record and its turn stay, and `最近變更` still compares with how
-  the screens were before the message. Of each part the latest 300 calls are kept; the files of a
+  ends a part, not the message: the record and its turn stay. Of each part the latest 300 calls are kept; the files of a
   record are all kept.
 - So that work is not lost with the platform, the answer to `report_done` for a project asks the
   agent to save its export (`.designmap`) in `design-map-backups/` of the directory it was started in, when
@@ -303,29 +302,9 @@ and writes, on the cards the picked screen leads to, the letters of its steps. A
   A state can also give sample data, `storage: {key: value}` (at most 4000 characters), and a `hash`
   the page is opened with. With `storage` the page reads that and nothing else from `localStorage`
   and `sessionStorage`, and what it stores is not kept or seen by another screen or state.
-  「全部狀態」 lays the screen as it starts and each state side by side as phones; a click opens
-  one. A state is marked when it renders differently than before the last message that changed how
-  screens show, whichever file did it (also shared styles and components): position, text and looks
-  of what is on the page are compared, and changed images and fonts by name. A marked one can be
-  flipped to 「改動前」 and back. A state that message declared, and every state of a screen it made,
-  is marked without a before. For this only the files that message changed are kept, as they were
-  (`.map/before/`, replaced by the next such message, left out of downloads); nothing is restored
-  from them.
-  When there is such a message, 「上次改動」 heads the list of screens. It is told from the files
-  alone, nothing is rendered for it: each screen the message made, changed or declared a state on,
-  and each that uses a shared file it changed (by the names in the screen's files and the style
-  sheets and scripts they link). A screen is marked with what changed: 內容 (its HTML), 樣式, 行為
-  (its own CSS or script) or 可能受影響 (only that a shared file did: whether it looks different is
-  not known). The other screens are only counted. Which state a change shows in is not told: listed
-  are the screen as it starts and the states declared anew (「新狀態」).
-  The list is headed by the message's time and what its agent reported done. Screens are in the
-  order of the list of screens; a screen the message made is marked 「新畫面」 once. A click opens
-  the screen; the elements added or changed in its HTML, and what held a removed one, are framed and
-  the first is scrolled into view. A change of looks alone frames nothing. Above the preview a bar
-  says 「上次改動 3/11」 with previous, next and back to the list, until a screen is chosen elsewhere
-  or a file changes; entries opened are ticked. The menu lists the screen's states, and the button
-  names the one shown. A state is reached anew at every load; a comment keeps its name, and showing
-  the comment brings the state back.
+  「全部狀態」 lays the screen as it starts and each state side by side as phones; a click opens one.
+  A card loads its page when it is scrolled into view. What a message changed is not shown on the
+  screens: no earlier version is kept, and its record lists the files and pages.
 - Mobile, tablet and desktop are three icon buttons at the top left of the preview, in the row of the
   switches; their tooltips name the device and its width (390, 768, 1440).
 - Share (an icon at the right of the project tabs) opens a window with the download and a link
@@ -455,7 +434,7 @@ comment in the same way. The overview takes none.
   among the calls anything else counts. Only the tool, the target, the time, the error (300
   characters) and the message are kept (`.map/failures.json`, the latest 200). The same failure of one
   message is listed once with a count, the newest first; they are kept, with the project the
-  call named, else the open one; one that names a project which is not there, or that was refused
+  call named; one that names none or a project which is not there, or that was refused
   only for passing no message, is not kept. Without a failure the card is not shown.
 - Tools never called in the project are listed, to show which are of no use: first those no
   project ever called, with their 0 (the title counts these), then, faded, those other projects

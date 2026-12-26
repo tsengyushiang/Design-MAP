@@ -3,10 +3,8 @@ import path from 'node:path'
 import type { State } from '../../shared/types.ts'
 import { config } from '../config.ts'
 import { AppError } from '../lib/errors.ts'
-import { writeAtomic } from '../lib/files.ts'
 import { componentComments, listComments, withImplemented } from './comments.ts'
 import { listComponents } from './components.ts'
-import { readBefore } from './before.ts'
 import { dropHistory, pageRevisions, revisionOf, snapshot } from './snapshot.ts'
 import { screensInSpec, specFiles } from './spec.ts'
 import { avoidedWords } from './check.ts'
@@ -16,7 +14,7 @@ import { migrateProject, migrateSystem } from './migrate.ts'
 import { refreshReadme } from './readme.ts'
 import { adoptProject, normalizeSystem, ownComponents, unsynced, updateProject } from './system.ts'
 import { describeElements, readMap } from './map.ts'
-import { assertProject, isProject, projectRoot } from './project.ts'
+import { assertProject, isProject } from './project.ts'
 import { screenNames, screenPath, syncScreens, writeIndex } from './screens.ts'
 import { parseTerms, readTerminology } from './terminology.ts'
 import { readTokens } from './tokens.ts'
@@ -30,10 +28,6 @@ import {
   withFailures,
 } from './prompts.ts'
 
-/** The project that is open. One at a time, shared by the app and agents. */
-let root: string | null = null
-let watcher: fs.FSWatcher | null = null
-let timer: NodeJS.Timeout | undefined
 const listeners = new Set<() => void>()
 
 export function subscribe(listener: () => void) {
@@ -44,48 +38,42 @@ export function subscribe(listener: () => void) {
 export const notify = () => listeners.forEach((listener) => listener())
 
 /**
- * An agent names the project of every call, so that what the app happens to show never decides
- * what it changes. Undefined outside such a call.
+ * The project of the request or call being run. Every one names its own, so that nothing one person
+ * or agent looks at moves what another sees or changes. Calls run one at a time.
  */
-let named: string | null | undefined
+let named: string | null = null
 
-const active = () => (named === undefined ? root : named)
-
-export const isOpen = () => active() !== null
+export const isOpen = () => named !== null
 
 export function current(): string {
-  const dir = active()
-  if (!dir) throw new AppError('openFirst', {}, 409)
-  return dir
+  if (!named) throw new AppError('openFirst', {}, 409)
+  return named
 }
 
-/** Runs one call of an agent on the project it named; null when that is not there yet. */
+/** Runs on one project; null for none, or for one that is not there yet. */
 export function inProject<T>(dir: string | null, run: () => T): T {
+  const before = named
   named = dir
   try {
-    // What happened while the project was not being watched is taken in first.
-    if (dir && dir !== root) sync()
     return run()
   } finally {
-    named = undefined
+    named = before
   }
 }
 
-/**
- * Runs a request of the app on the project its address names, so that what one person looks at
- * does not move what another sees. A name that is not there leaves no project open.
- */
-export function viewing<T>(name: string, run: () => T): T {
-  const known = listProjects().includes(name)
-  return inProject(known ? path.join(config.dataDir!, name) : null, run)
-}
+const known = (name: string) => (listProjects().includes(name) ? path.join(config.dataDir, name) : null)
+
+/** Runs a request of the app on the project its address names. */
+export const viewing = <T>(name: string, run: () => T): T => inProject(known(name), run)
+
+/** The folder of the project an address names, for reading its files. */
+export const folderOf = (name: string) => known(name) ?? current()
+
+/** What a request that names no project is shown. */
+export const firstProject = () => listProjects()[0] ?? ''
 
 /** Every project folder the server knows of. */
-export function projectDirs(): string[] {
-  const { dataDir } = config
-  const listed = dataDir ? listProjects().map((name) => path.join(dataDir, name)) : []
-  return root && !listed.includes(root) ? [...listed, root] : listed
-}
+export const projectDirs = () => listProjects().map((name) => path.join(config.dataDir, name))
 
 /** Adds element IDs and links, and gives a project of an earlier release its copy. */
 export function sync() {
@@ -115,6 +103,7 @@ export function prepareSystem() {
   for (const project of projectDirs()) {
     try {
       updateProject(system, project)
+      inProject(project, sync)
     } catch (error) {
       console.error(`Design system not copied to ${project}:`, error)
     }
@@ -127,68 +116,25 @@ export function changeSystem(change: (system: string) => void) {
   normalizeSystem(config.systemDir)
 }
 
-export function openProject(next: string) {
-  assertProject(next)
-  // A project an agent makes or names does not take over what the app shows, unless nothing is shown.
-  if (named !== undefined) {
-    named = next
-    sync()
-    if (root) return
-  }
-  watcher?.close()
-  root = next
+/** Makes a project the call has created or filled the one it goes on with. */
+export function enterProject(dir: string) {
+  assertProject(dir)
+  named = dir
   sync()
-  watcher = fs.watch(root, { recursive: true }, (_event, file) => {
-    if (String(file).startsWith('.map')) return
-    clearTimeout(timer)
-    timer = setTimeout(() => {
-      try {
-        // Removed from outside: writing its index again would bring back an empty folder.
-        if (root && isProject(root)) sync()
-        notify()
-      } catch (error) {
-        console.error('Sync failed:', error)
-      }
-    }, 300)
-  })
-  watcher.on('error', (error) => console.error('Watch failed:', error))
-  if (config.dataDir) writeAtomic(path.join(config.dataDir, '.current'), path.basename(root))
 }
 
-/** Removes a project with its history. If it was open, another one is opened. */
+/** Removes a project with its history. */
 export function deleteProject(name: string) {
-  const { dataDir } = config
   // Only a name the server itself lists, so nothing outside the data folder can be removed.
-  if (!dataDir || !listProjects().includes(name)) throw new AppError('notFound', {}, 404)
-  const dir = path.join(dataDir, name)
-  const wasOpen = root === dir
-  if (wasOpen) {
-    watcher?.close()
-    clearTimeout(timer)
-    root = null
-    fs.rmSync(path.join(dataDir, '.current'), { force: true })
-  }
+  const dir = known(name)
+  if (!dir) throw new AppError('notFound', {}, 404)
   fs.rmSync(dir, { recursive: true, force: true })
   if (named === dir) named = null
-  const next = listProjects()[0]
-  if (wasOpen && next) openProject(path.join(dataDir, next))
-}
-
-/** Opens the project that was open before a restart. */
-export function openLast() {
-  if (!config.dataDir) return
-  const marker = path.join(config.dataDir, '.current')
-  if (!fs.existsSync(marker)) return
-  try {
-    openProject(projectRoot(config.dataDir, fs.readFileSync(marker, 'utf8')))
-  } catch (error) {
-    console.error('Could not reopen the last project:', error)
-  }
 }
 
 export function listProjects(): string[] {
   const { dataDir } = config
-  if (!dataDir || !fs.existsSync(dataDir)) return []
+  if (!fs.existsSync(dataDir)) return []
   return fs.readdirSync(dataDir).filter((n) => !n.startsWith('.') && isProject(path.join(dataDir, n)))
 }
 
@@ -206,7 +152,7 @@ const RECENT = 10
 
 /** The design system is there whether or not a project is open. */
 function systemState() {
-  const root = active()
+  const root = named
   const system = config.systemDir
   return {
     tokens: orEmpty(() => readTokens(system)),
@@ -231,8 +177,8 @@ function violations(project: string) {
 }
 
 export function getState(): State {
-  const root = active()
-  const base = { dataDir: config.dataDir, projects: listProjects(), path: root, ...systemState() }
+  const root = named
+  const base = { projects: listProjects(), path: root, ...systemState() }
   if (!root) {
     const map = { start: '', screens: [], interactions: [] }
     const none = { projectComponents: [], projectComponentComments: [] }
@@ -283,7 +229,6 @@ export function getState(): State {
     spec,
     // The calls are most of it, and only those of the latest are looked at: the history asks for all.
     changed: lastChanged(records),
-    lastChange: readBefore(root),
     ...screensInSpec(root),
     renames: renamesIn(records),
     prompts: withFailures(root, records)

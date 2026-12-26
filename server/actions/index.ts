@@ -1,15 +1,10 @@
-import fs from 'node:fs'
-import path from 'node:path'
 import { z } from 'zod'
 import type { SystemItem } from '../../shared/types.ts'
 import { config } from '../config.ts'
 import { componentComments, listComments, withImplemented } from '../services/comments.ts'
 import { readMap } from '../services/map.ts'
 import { AppError } from '../lib/errors.ts'
-import { attr, bodyElements, childElements, signature } from '../lib/html.ts'
-import { screenNames, screenPath } from '../services/screens.ts'
 import { isProject, projectRoot } from '../services/project.ts'
-import { keepBefore, renderedFiles } from '../services/before.ts'
 import { amendCall, listPrompts, recordCall, recordFailure } from '../services/prompts.ts'
 import { guarded } from '../services/seen.ts'
 import { isSystemFile } from '../services/system.ts'
@@ -91,27 +86,6 @@ function systemComments() {
   }
 }
 
-/** Of each element on the screens: what it looks like, and which elements it holds. */
-function screenElements(root: string) {
-  const found = new Map<string, { look: string; held: string[] }>()
-  for (const name of screenNames(root)) {
-    for (const el of bodyElements(fs.readFileSync(path.join(root, screenPath(name)), 'utf8'))) {
-      const id = attr(el, 'data-map-id')
-      const held = childElements(el).flatMap((child) => attr(child, 'data-map-id') ?? [])
-      if (id) found.set(id, { look: signature(el), held })
-    }
-  }
-  return found
-}
-
-/** The elements added or changed, and those something was taken out of. */
-function changedElements(before: ReturnType<typeof screenElements>, after: ReturnType<typeof screenElements>) {
-  return [...after]
-    .filter(([id, el]) => before.get(id)?.look !== el.look || before.get(id)!.held.some((child) => !after.has(child)))
-    .map(([id]) => id)
-    .slice(0, 300)
-}
-
 /** Arguments that ask a read for a part only. */
 const NARROWING = ['element', 'screen', 'group', 'parts', 'detail']
 
@@ -154,11 +128,6 @@ function runForAgent(
     const home = project ?? (ofSystem ? config.systemDir : null)
     const before = project ? snapshot(project) : new Map<string, string>()
     const said = parsed as Record<string, unknown>
-    const rendered = project && !READS.test(name) ? renderedFiles(project) : undefined
-    const elements = project && !READS.test(name) ? screenElements(project) : undefined
-    const statesOf = () =>
-      name === 'set_states' && isOpen() ? (readMap(current()).states?.[said.screen as string] ?? []) : []
-    const states = new Set(statesOf().map((state) => JSON.stringify(state)))
     // Looked up before the call too: a removed step is gone after it.
     const step = (id: unknown) =>
       isOpen() && name.endsWith('_interaction') ? readMap(current()).interactions.find((i) => i.id === id) : undefined
@@ -217,14 +186,6 @@ function runForAgent(
         // Without a project the call can only be about the system, changed or not.
         if (files.length || taken || handled || (!project && writesSystem(name, parsed))) system = files
       }
-      const altered = elements ? changedElements(elements, screenElements(root)) : []
-      const declared = statesOf()
-        .filter((state) => !states.has(JSON.stringify(state)))
-        .map((state) => state.name)
-      // The message's own turn tells it apart from the same words sent again later.
-      const turn = typeof given.turn === 'string' ? given.turn : JSON.stringify([prompt, replyingTo.trim()])
-      if (rendered && root === project)
-        keepBefore(root, turn, rendered, { screen: said.screen as string, names: declared })
       const entry = recordCall(
         root,
         { prompt, replyingTo: replyingTo.trim(), turn: typeof given.turn === 'string' ? given.turn : undefined },
@@ -237,8 +198,6 @@ function runForAgent(
           // As the agent gets it.
           size: (typeof result === 'string' ? result : JSON.stringify(result ?? null)).length,
           narrowed: READS.test(name) && NARROWING.some((key) => said[key] !== undefined && said[key] !== false),
-          elements: altered,
-          states: declared,
         },
       )
       recorded?.((seen) => amendCall(root, entry, seen))

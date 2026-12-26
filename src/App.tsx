@@ -40,7 +40,7 @@ export function App() {
 
   // Once it is known which project is shown, the address says so.
   useEffect(() => {
-    if (state?.dataDir && state.path && area === 'project') fillAddress(state.name)
+    if (state?.path && area === 'project') fillAddress(state.name)
   })
 
   if (!state) return error ? <ErrorBanner error={error} onClose={clearError} /> : <p>{t('app.loading')}</p>
@@ -70,7 +70,7 @@ export function App() {
           <p className="muted">{t('app.shareSoon')}</p>
         </main>
       ) : (
-        <StartPage state={state} act={act} />
+        <StartPage act={act} />
       )}
       {question && <ConfirmDialog {...question} />}
       {notice && (

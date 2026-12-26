@@ -3,23 +3,24 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
-import { unzipSync, zipSync } from 'fflate'
-import type {
-  ActivityCall,
-  ActivityFailure,
-  Comment,
-  ComponentInfo,
-  Interaction,
-  SiteMap,
-  ToolCall,
-} from '../shared/types.ts'
+import { zipSync } from 'fflate'
+import type { ActivityCall, ActivityFailure, Comment, ComponentInfo, Interaction, SiteMap } from '../shared/types.ts'
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'map-mcp-'))
 process.env.DATA_DIR = data
-const { runAction } = await import('../server/actions/index.ts')
+const actions = await import('../server/actions/index.ts')
 const { handleMcp, newSession, outdated } = await import('../server/routes/mcp.ts')
 const { servePreview } = await import('../server/routes/preview.ts')
-const { getState, prepareSystem, viewing } = await import('../server/services/workspace.ts')
+const workspace = await import('../server/services/workspace.ts')
+const { prepareSystem, sync, viewing } = workspace
+// What a page of the app shows: each of its requests names that project.
+let shown = 'shop'
+const getState = () => viewing(shown, workspace.getState)
+const show = (name: string) => viewing((shown = name), sync)
+const runAction = (...[name, args, source, recorded]: Parameters<typeof actions.runAction>) => {
+  const run = () => actions.runAction(name, args, source, recorded)
+  return source === 'app' ? viewing(shown, run) : run()
+}
 const { listPrompts } = await import('../server/services/prompts.ts')
 const { finished, partsOf } = await import('../shared/parts.ts')
 const { exportProject, restoreProject } = await import('../server/services/archive.ts')
@@ -153,7 +154,7 @@ test('accepts a project without a map', () => {
     files: [{ file: 'features/one/one.html', content: page('<p>One</p>') }],
   })
   assert.ok(result.warnings.some((w) => /no map/.test(w)))
-  runAction('open_project', { path: 'shop' }, 'app')
+  show('shop')
 })
 
 test('writes scripts, keeps IDs by key and warns about keys and references', () => {
@@ -365,13 +366,13 @@ test('shows a message as done once its agent says so', () => {
 
 test('notes the comments a call carried out', () => {
   agent('create_project', { path: 'marks' })
-  runAction('open_project', { path: 'marks' }, 'app')
+  show('marks')
   const home = fs.readFileSync(path.join(data, 'marks/features/home/home.html'), 'utf8')
   const { id } = comment({ screen: 'home', elementId: idOf(home, 'primary'), comment: '按鈕大一點' })
   const edits = [{ old: 'data-map-key="primary"', new: `data-map-key="primary" data-map-rev="${id}"` }]
   agent('edit_file', { project: 'marks', prompt: '做註解', file: 'features/home/home.html', edits })
   assert.deepEqual(getState().prompts.at(-1)!.calls.at(-1)!.comments, [id])
-  runAction('open_project', { path: 'shop' }, 'app')
+  show('shop')
 })
 
 test('keeps what was done to the design system apart from the projects', () => {
@@ -391,13 +392,13 @@ test('keeps what was done to the design system apart from the projects', () => {
 
 test('tells what of the design system a project has not taken over', () => {
   agent('create_project', { path: 'late' })
-  const behind = () => viewing('late', getState).behind
+  const behind = () => viewing('late', workspace.getState).behind
   assert.deepEqual(behind(), [])
   agent('create_component', { name: 'stepper', html: '<div class="stepper">1</div>', scope: 'system' })
   assert.deepEqual(behind(), [{ kind: 'component', name: 'stepper', change: 'added' }])
   agent('sync_design_system', { project: 'late' })
   assert.deepEqual(behind(), [])
-  const call = viewing('late', getState).prompts.at(-1)!.calls.at(-1)!
+  const call = viewing('late', workspace.getState).prompts.at(-1)!.calls.at(-1)!
   assert.deepEqual(call.synced, [{ kind: 'component', name: 'stepper', change: 'added' }])
   agent('save_terminology', { yaml: 'stop:\n  en: Stop\n  zh-Hant: 停止\n' })
   const words = { en: 'Stop', 'zh-Hant': '停止' }
@@ -534,7 +535,7 @@ test('writes a new screen with what is given, linked', () => {
 
 test('tells which pages still show a word to avoid', () => {
   agent('create_project', { path: 'worded' })
-  const avoided = () => viewing('worded', getState).avoided
+  const avoided = () => viewing('worded', workspace.getState).avoided
   agent('update_file', { project: 'worded', file: 'spec/index.html', content: page('<p>Abort</p>') })
   agent('save_terminology', { yaml: 'cancel:\n  en: Cancel\n  avoid: [Abort]\n' })
   agent('sync_design_system', { project: 'worded' })
@@ -568,7 +569,8 @@ test('records each message with the calls made for it and the files they changed
 
 test('keeps failed calls apart from the ones that count', () => {
   const failures = () => runAction('get_failures', {}, 'app') as ActivityFailure[]
-  const calls = () => getState().prompts.flatMap((r) => r.calls).length
+  // What counts as done, which the failed ones are not among.
+  const calls = () => (runAction('get_activity', {}, 'app') as ActivityCall[]).length
   const before = [failures().length, calls()]
   assert.throws(() => agent('read_file', { prompt: '看一下', file: 'nope.html' }), /no file/)
   // Refused for the shape of its arguments, before anything runs.
@@ -608,7 +610,7 @@ test('tells an agent once of a new comment, and counts it taken when fetched', (
   assert.match(call('get_prompt')[0], /字大一點/)
   assert.equal(call('get_prompt')[0], 'No comments are waiting')
   const state = () => getState().comments.find((c) => c.id === id)
-  runAction('open_project', { path: 'shop' }, 'app')
+  show('shop')
   assert.deepEqual([state()!.status, !!state()!.implemented], ['resolved', false])
   // Others have changed it since it was last written here.
   agent('read_file', { file: 'features/about/about.html' })
@@ -624,14 +626,14 @@ test('leaves the copies of the design system out of what a new project changed',
   const made = { prompt: '做一個新系統', project: 'fresh' }
   agent('create_project', { ...made, path: 'fresh' })
   agent('create_screen', { ...made, name: 'login', template: 'form' })
-  runAction('open_project', { path: 'fresh' }, 'app')
+  show('fresh')
   // The copies of the design system are not listed as changes.
   const { files } = getState().prompts.at(-1)!
   assert.ok(
     files.includes('features/login/login.html') && !files.some((f) => /^(components|styles)\//.test(f)),
     files.join(),
   )
-  runAction('open_project', { path: 'shop' }, 'app')
+  show('shop')
 })
 
 test('keeps what a short answer was answering', () => {
@@ -659,6 +661,8 @@ test('fills the words of an inserted copy and says what it added', () => {
 
 test('changes the project an agent names, whatever the app shows', () => {
   runAction('create_project', { path: 'other' }, 'app')
+  // The app goes to the project it made.
+  show('other')
   assert.equal(getState().name, 'other')
   agent('update_file', { file: 'spec/shop.html', content: '<title>Shop</title><p>Only for the shop</p>' })
   assert.ok(!getState().spec.some((s) => s.file === 'spec/shop.html'))
@@ -670,7 +674,7 @@ test('changes the project an agent names, whatever the app shows', () => {
   assert.equal(getState().name, 'other')
   assert.throws(() => runAction('list_files', { prompt: 'x', replyingTo: '' }, 'mcp'), /Name the project/)
   assert.throws(() => agent('list_files', { project: 'nowhere' }), /There is no project/)
-  runAction('open_project', { path: 'shop' }, 'app')
+  show('shop')
 })
 
 test('asks for every screen to be in the specification, with links that lead somewhere', () => {
@@ -724,7 +728,7 @@ test('lets the specification run ahead of the screens and be commented on', () =
   })
   assert.deepEqual(written.warnings, [])
   assert.match(fs.readFileSync(path.join(data, 'ahead/spec/cart.html'), 'utf8'), /<h1 data-map-id=/)
-  runAction('open_project', { path: 'ahead' }, 'app')
+  show('ahead')
   comment({ screen: 'spec/cart.html', comment: 'Say what an empty cart shows' })
   const prompt = agent<string>('get_prompt', { project: 'ahead' })
   assert.match(prompt, /Specification page: spec\/cart\.html/)
@@ -733,7 +737,7 @@ test('lets the specification run ahead of the screens and be commented on', () =
 test('shows each page of the app the project its address names', () => {
   agent('create_project', { path: 'mine' })
   agent('create_project', { path: 'yours' })
-  const shown = (name: string) => viewing(name, () => getState().name)
+  const shown = (name: string) => viewing(name, () => workspace.getState().name)
   assert.deepEqual([shown('mine'), shown('yours'), shown('gone')], ['mine', 'yours', ''])
 })
 
@@ -763,11 +767,12 @@ test('takes comments on the tokens of the design system and sees them carried ou
 
 test('takes a request for a first component of a project', () => {
   agent('create_project', { path: 'no-parts' })
-  runAction('open_project', { path: 'no-parts' }, 'app')
+  show('no-parts')
   const made = comment({ component: '~own', comment: 'A navigation bar' })
   assert.match(made.id, /^p/)
   assert.match(agent<string>('get_prompt', { project: 'no-parts', ids: [made.id] }), /create_component/)
-  const state = () => viewing('no-parts', () => getState().projectComponentComments.find((c) => c.id === made.id)!)
+  const state = () =>
+    viewing('no-parts', () => workspace.getState().projectComponentComments.find((c) => c.id === made.id)!)
   assert.equal(state().implemented, undefined)
   agent('create_component', { project: 'no-parts', name: 'site-nav', html: '<nav class="site-nav">Home</nav>' })
   assert.equal(state().implemented, true)
@@ -776,7 +781,7 @@ test('takes a request for a first component of a project', () => {
 test('moves a whole project in one file, records and all', () => {
   agent('create_project', { path: 'kept' })
   const at = (name: string) => path.join(data, name)
-  runAction('open_project', { path: 'kept' }, 'app')
+  show('kept')
   comment({ component: '~own', comment: 'A footer' })
   const archive = exportProject(at('kept'))
   restoreProject(at('moved'), archive)
@@ -810,7 +815,7 @@ test('takes the comments on the design system along, once', () => {
 })
 
 test('records the message of a turn and edits parts of a file, all or nothing', () => {
-  runAction('open_project', { path: 'shop' }, 'app')
+  show('shop')
   const sent = handleMcp({
     id: 5,
     method: 'tools/call',
@@ -843,7 +848,7 @@ test('records the message of a turn and edits parts of a file, all or nothing', 
 })
 
 test('gives each page a revision of its own', () => {
-  runAction('open_project', { path: 'shop' }, 'app')
+  show('shop')
   const revisions = () => getState().pageRevisions
   const [users, about] = ['features/users/users.html', 'features/about/about.html']
   const before = revisions()
@@ -884,7 +889,7 @@ test('inserts HTML in words as markup and refuses to lose what a button does', (
 })
 
 test('shows the last failure, but not one for a turn the server forgot', () => {
-  runAction('open_project', { path: 'shop' }, 'app')
+  show('shop')
   assert.throws(() => agent('read_file', { file: 'gone.css' }), /no file/)
   const { failure } = getState()
   assert.deepEqual([failure!.tool, failure!.target], ['read_file', 'gone.css'])
@@ -944,7 +949,7 @@ test('keeps the context short, follows a rename and names the item of a step', (
   assert.ok(context.prompts.every((p) => p.prompt.length < 900))
   assert.equal(context.prompts.filter((p) => p.files).length, 1)
 
-  runAction('open_project', { path: 'short' }, 'app')
+  show('short')
   assert.equal(getState().map.interactions[0].itemText, 'Friday')
   at('update_file', {
     file: 'spec/list.html',
@@ -955,7 +960,7 @@ test('keeps the context short, follows a rename and names the item of a step', (
   assert.match(result.warnings.join(), /spec\/list\.html is still under the old name "list"/)
   const call = getState().prompts.at(-1)!.calls.at(-1)!
   assert.deepEqual([call.target, call.to], ['list', 'bookings'])
-  runAction('open_project', { path: 'shop' }, 'app')
+  show('shop')
 })
 
 test('never writes a whole file over what someone else changed', () => {
@@ -980,7 +985,7 @@ test('never writes a whole file over what someone else changed', () => {
   by('B', 'insert_component', { name: 'modal', screen: 'home' })
   by('B', 'update_file', { file: home, content: page('<p>new</p>') })
 
-  runAction('open_project', { path: 'two' }, 'app')
+  show('two')
   const records = getState().prompts
   assert.deepEqual(
     records.map((r) => r.prompt).filter((p) => p === 'A' || p === 'B'),
@@ -988,7 +993,7 @@ test('never writes a whole file over what someone else changed', () => {
   )
   by('A', 'list_files')
   assert.deepEqual([getState().prompts.length, getState().prompts.at(-1)!.prompt], [records.length, 'A'])
-  runAction('open_project', { path: 'shop' }, 'app')
+  show('shop')
 })
 
 test('keeps what agents and the app are sent small in a large project', () => {
@@ -1005,10 +1010,10 @@ test('keeps what agents and the app are sent small in a large project', () => {
     one.screens.map((s) => s.id),
     ['extra'],
   )
-  runAction('open_project', { path: 'large' }, 'app')
+  show('large')
   const records = getState().prompts
   assert.deepEqual([records[0].calls.length, records.at(-1)!.calls.length > 0], [0, true])
-  runAction('open_project', { path: 'shop' }, 'app')
+  show('shop')
 })
 
 test('names screens by title, in the order their links are met', () => {
@@ -1029,11 +1034,11 @@ test('names screens by title, in the order their links are met', () => {
     [scoped.interactions.length, scoped.incoming[0].from, scoped.incoming[0].toTitle],
     [0, 'home', '領藥進度'],
   )
-  runAction('open_project', { path: 'titles' }, 'app')
+  show('titles')
   assert.ok(getState().changed['features/pickup/pickup.html'])
   at('rename_screen', { name: 'aaa', to: 'bbb' })
   assert.deepEqual([getState().renames[0].from, getState().renames[0].to], ['aaa', 'bbb'])
-  runAction('open_project', { path: 'shop' }, 'app')
+  show('shop')
 })
 
 test('tells which page of the specification is about a screen, and which screens are to be made', () => {
@@ -1047,13 +1052,13 @@ test('tells which page of the specification is about a screen, and which screens
   at('spec/index.html', 'home', 'later')
   at('spec/all.html', 'home', 'later')
   at('spec/home.html', 'home')
-  runAction('open_project', { path: 'mapped' }, 'app')
+  show('mapped')
   const { specOf, planned } = getState()
   assert.deepEqual(
     [specOf, planned],
     [{ home: 'spec/home.html', later: 'spec/all.html' }, [{ id: 'later', title: 'Coming' }]],
   )
-  runAction('open_project', { path: 'shop' }, 'app')
+  show('shop')
 })
 
 test('lists the steps in a line each, and in full when asked', () => {
@@ -1087,8 +1092,8 @@ test('puts a copy where it is asked for', () => {
   assert.throws(() => put({ position: 'after' }), { code: 'invalidInput' })
   assert.throws(() => put({ attributes: { style: 'x' } }), { code: 'invalidInput' })
   at('update_file', { file: home, content: page('<main><section id="s" hidden><h2>Requests</h2></section></main>') })
-  runAction('open_project', { path: 'placed' }, 'app')
-  runAction('open_project', { path: 'shop' }, 'app')
+  show('placed')
+  show('shop')
 })
 
 test('tells a client of an earlier list of tools once, and takes JSON written as text', () => {
@@ -1137,46 +1142,20 @@ test('keeps the states of a screen, through renaming it', () => {
   assert.equal(at<SiteMap>('get_map').states, undefined)
 })
 
-test('keeps the size of what was returned, and what a call changed on the screens', () => {
+test('keeps the size of what was returned', () => {
   agent('create_project', { path: 'sized' })
   const at = <T = unknown>(action: string, args: object = {}) => agent<T>(action, { project: 'sized', ...args })
   const file = 'features/home/home.html'
   const source = at<string>('read_file', { file })
-  const made = at<{ elements: { elementId: string }[] }>('insert_component', { name: 'button', screen: 'home' })
+  at('insert_component', { name: 'button', screen: 'home' })
   at('set_states', { screen: 'home', states: [{ name: 'Typed', click: [{ fill: 'none', value: 'hi' }] }] })
   at('get_map', { screen: 'home' })
-  runAction('open_project', { path: 'sized' }, 'app')
+  show('sized')
   const calls = runAction('get_activity', {}, 'app') as ActivityCall[]
   const of = (tool: string) => calls.find((c) => c.tool === tool)!
   assert.equal(of('read_file').size, source.length)
   assert.deepEqual([of('read_file').narrowed, of('get_map').narrowed], [undefined, true])
-  assert.ok((of('insert_component') as ToolCall).elements!.includes(made.elements[0].elementId))
-  assert.deepEqual((of('set_states') as ToolCall).states, ['Typed'])
-  runAction('open_project', { path: 'shop' }, 'app')
-})
-
-test('keeps how the screens were before the last message that changed them', () => {
-  agent('create_project', { path: 'shown' })
-  const by = (prompt: string) => (action: string, args: object) => agent(action, { project: 'shown', prompt, ...args })
-  const file = 'features/home/home.css'
-  by('第一次')('update_file', { file, content: 'main { color: red; }\n' })
-  const second = by('第二次')
-  second('update_file', { file, content: 'main { color: blue; }\n' })
-  second('update_file', { file, content: 'main { color: green; }\n' })
-  second('set_states', { screen: 'home', states: [{ name: 'Empty' }] })
-  // What changes nothing a screen shows with leaves it, as report_done does.
-  by('第三次')('report_done', { summary: 'ok' })
-  const state = viewing('shown', getState)
-  assert.deepEqual(state.lastChange?.states, { home: ['Empty'] })
-  assert.equal(state.lastChange?.files[file], true)
-  const served = (asked: string) => servePreview(asked).body.toString()
-  assert.match(served(`~p/shown/~before/${file}`), /red/)
-  assert.match(served(`~p/shown/${file}`), /green/)
-  const kept = Object.keys(unzipSync(exportProject(path.join(data, 'shown'))))
-  assert.ok(!kept.some((name) => name.startsWith('.map/before/')))
-  by('第四次')('update_file', { file: 'features/home/home.js', content: '// new\n' })
-  assert.deepEqual(viewing('shown', getState).lastChange?.states, {})
-  assert.match(served(`~p/shown/~before/${file}`), /green/)
+  show('shop')
 })
 
 test('joins states to those of a screen, and drops them by name', () => {
@@ -1227,7 +1206,7 @@ test('reads pages without the IDs, several at once, and edits them keeping the I
     () => at('set_states', { screen: 'home', states: [{ name: 'big', storage: { a: 'x'.repeat(5000) } }] }),
     { code: 'invalidInput' },
   )
-  runAction('open_project', { path: 'shop' }, 'app')
+  show('shop')
 })
 
 test('tells the parts of one message apart and keeps the calls of each', () => {
@@ -1258,4 +1237,14 @@ test('asks the agent to keep a copy of the project when it reports', () => {
     'mcp',
   )
   assert.match(String(said), /\/api\/export\?project=copy-asked/)
+})
+
+test('serves a preview file of another project without syncing it', () => {
+  agent('create_project', { path: 'served' })
+  show('shop')
+  const file = path.join(data, 'served', 'features', 'home', 'home.html')
+  const bare = '<!doctype html><html><head></head><body><p>x</p></body></html>\n'
+  fs.writeFileSync(file, bare)
+  servePreview('~p/served/features/home/home.html')
+  assert.equal(fs.readFileSync(file, 'utf8'), bare)
 })

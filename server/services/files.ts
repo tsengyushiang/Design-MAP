@@ -19,7 +19,7 @@ import { page } from './templates.ts'
 import { isSpecFile, undescribed } from './spec.ts'
 import { applySystem, BASE_FILE, isSystemFile, normalizeSystem } from './system.ts'
 import { addFont, assertNoNewRootTokens, PROJECT_FILE } from './tokens.ts'
-import { changeSystem, current, openProject } from './workspace.ts'
+import { changeSystem, current, enterProject } from './workspace.ts'
 
 /** The files of a project as agents read and write them. */
 const TEXT_FILE = /\.(html|css|js|json|md|svg|yaml)$/i
@@ -211,7 +211,7 @@ export function importProject({ project, files, map }: Import) {
     createProject(target)
     applySystem(config.systemDir, target)
   }
-  openProject(target)
+  enterProject(target)
   const root = current()
 
   const components = Map.groupBy(

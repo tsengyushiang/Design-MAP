@@ -2,16 +2,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { Router } from 'express'
 import { config } from '../config.ts'
-import { AppError } from '../lib/errors.ts'
 import { resolveInside } from '../lib/files.ts'
-import { beforeFiles, readBefore } from '../services/before.ts'
 import { demoAsOnScreens } from '../preview/demo.ts'
 import { holdStates, previewHtml } from '../preview/render.ts'
 import { terminologyPage, tokensPage } from '../preview/systemPages.ts'
 import { isScreenPath } from '../services/spec.ts'
 import { parseTerms, readTerminology } from '../services/terminology.ts'
 import { readTokens } from '../services/tokens.ts'
-import { current, viewing } from '../services/workspace.ts'
+import { firstProject, folderOf } from '../services/workspace.ts'
 
 const NOT_MADE =
   '<!doctype html><html><head><meta charset="utf-8"></head><body><p>尚未製作 · Not made yet</p></body></html>'
@@ -42,13 +40,11 @@ previewRouter.get('/{*file}', (req, res) => {
 export function servePreview(asked: string, lang?: unknown) {
   // Looking up a name is sending something too.
   const headers: Record<string, string> = { 'x-dns-prefetch-control': 'off' }
-  // /preview/~p/<project>/... is a page of that project; without it, of the one opened last.
+  // /preview/~p/<project>/... is a page of that project; without it, of the first there is.
   const own = /^~p\/([^/]+)\/(.*)$/.exec(asked)
-  // ~before/: the page as it was before the last message that changed anything.
-  const earlier = own?.[2].startsWith('~before/')
-  const relative = own ? own[2].slice(earlier ? '~before/'.length : 0) : asked
+  const relative = own ? own[2] : asked
   const match = /^~system\/(.*)$/.exec(relative)
-  const dir = match ? config.systemDir : own ? viewing(own[1], current) : current()
+  const dir = match ? config.systemDir : folderOf(own ? own[1] : firstProject())
   // The tokens and terminology of the design system, or a project's copy of them.
   const sheet = match ? match[1] : relative
   if (/^~(tokens|terminology)\.html$/.test(sheet)) {
@@ -59,12 +55,7 @@ export function servePreview(asked: string, lang?: unknown) {
     headers['content-security-policy'] = POLICY
     return { headers, type: 'html', body: previewHtml(html) }
   }
-  let file = resolveInside(dir, match ? match[1] : relative)
-  if (earlier) {
-    const was = readBefore(dir)?.files[relative]
-    if (was === false) throw new AppError('notFound', {}, 404)
-    if (was) file = resolveInside(beforeFiles(dir), relative)
-  }
+  const file = resolveInside(dir, match ? match[1] : relative)
   // A link of the specification may lead to a screen still to be made.
   const planned = !match && isScreenPath(relative) && !fs.existsSync(file)
   const content = planned ? Buffer.from(NOT_MADE) : fs.readFileSync(file)

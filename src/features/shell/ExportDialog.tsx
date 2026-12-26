@@ -2,11 +2,10 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Dialog } from '../../components/Dialog.tsx'
 
-export function ExportDialog({ name, inFolder, onClose }: { name: string; inFolder: boolean; onClose: () => void }) {
+export function ExportDialog({ name, onClose }: { name: string; onClose: () => void }) {
   const { t } = useTranslation()
   const [records, setRecords] = useState(true)
-  const query = new URLSearchParams()
-  if (inFolder) query.set('project', name)
+  const query = new URLSearchParams({ project: name })
   if (!records) query.set('records', '0')
 
   return (

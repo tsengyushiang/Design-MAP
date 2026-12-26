@@ -44,7 +44,7 @@ synced.
 | `files` | `update_file`, `edit_file`, `delete_file`, `upload_asset`, `import_project` |
 | `check` | Keys, paths, broken references and steps |
 | `project` | Creates, finds and deletes project folders |
-| `workspace` | The open project, the state the app reads, changes to the system |
+| `workspace` | The project of each request or call, the state the app reads, changes to the system |
 | `templates` | What a new project and system start with, and the rules for agents |
 | `readme` | Keeps the rules in a project's README current |
 | `tokens`, `terminology` | The two YAML files; a project's own token values |
@@ -90,17 +90,17 @@ shortcut keys and reports which screen a link led to. It also stands in for `loc
 page without an origin does not have; what is stored there is kept in the frame's name and by the
 app, for the next page. A project's preview is reloaded only when the revision of the
 page shown changes (`pageRevisions` in `services/snapshot.ts`); the script reports the scroll
-position and takes it back after such a reload. Asked to, the script tells a short print of how the
-page renders, which 「全部狀態」 compares with that of the page under `~before/`
-(`services/before.ts`).
+position and takes it back after such a reload.
 
 ## Cost of following changes
+
+Serving a preview file syncs nothing, whichever project it is of (`folderOf`): a page asks for
+dozens of files. 「全部狀態」 loads a card's pages only when the card is scrolled into view.
 
 The server renders nothing: there is no headless browser. The app reads the state at most every 2
 seconds however many changes are told (every 15 in a hidden tab), and what it only looks up
 (`list_`, `get_` and the like, but not `get_prompt`) syncs nothing, tells no tab and returns no
-state. What the last message changed (`GET /api/changes`, `services/changes.ts`) is told by
-comparing the files with those kept under `.map/before/`. `lib/plain.ts` reads pages without the generated attributes and puts them back
+state. `lib/plain.ts` reads pages without the generated attributes and puts them back
 after an edit written so.
 
 ## Deployment
@@ -121,7 +121,7 @@ Read in `server/config.ts` from the environment:
 |---|---|---|
 | `PORT` | Port listened on | 4310 |
 | `HOST` | Address listened on | `127.0.0.1` |
-| `DATA_DIR` | Folder of projects and the design system | none: the system is in `~/.design-map/system` |
+| `DATA_DIR` | Folder of projects and the design system | none: projects in `~/.design-map/projects`, the system in `~/.design-map/system` |
 | `ALLOWED_HOSTS` | Host names answered to, separated by commas | `127.0.0.1:<PORT>,localhost:<PORT>` |
 | `SEED_PROJECT` | The project whose design wins when the system is first made | none |
 

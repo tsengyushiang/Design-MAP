@@ -5,15 +5,11 @@ import { Icon } from '../../components/Icon.tsx'
 import { shareHref } from './address.ts'
 
 /** Hands the project on: the files to deliver, or an address. */
-export function ShareDialog({ name, inFolder, onClose }: { name: string; inFolder: boolean; onClose: () => void }) {
+export function ShareDialog({ name, onClose }: { name: string; onClose: () => void }) {
   const { t } = useTranslation()
   return (
     <Dialog title={t('app.share')} onClose={onClose}>
-      <a
-        className="button"
-        href={inFolder ? `/api/download?project=${encodeURIComponent(name)}` : '/api/download'}
-        download
-      >
+      <a className="button" href={`/api/download?project=${encodeURIComponent(name)}`} download>
         <Icon name="download" />
         {t('app.download')}
       </a>

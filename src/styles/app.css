@@ -1007,9 +1007,6 @@ nav > .segmented button {
   border: 1px solid var(--ui-slate-300);
   border-radius: var(--ui-radius);
 }
-.state-card.changed .state-thumb {
-  border: 2px solid #d97706;
-}
 .state-thumb iframe {
   width: 390px;
   height: 844px;
@@ -1019,25 +1016,10 @@ nav > .segmented button {
   transform-origin: 0 0;
   pointer-events: none;
 }
-/* As it renders now and as it was lie on each other; the one not asked for stays laid out. */
 .state-thumb iframe {
   position: absolute;
   top: 0;
   left: 0;
-}
-.state-thumb iframe + iframe,
-.state-thumb.earlier iframe {
-  visibility: hidden;
-}
-.state-thumb.earlier iframe + iframe {
-  visibility: visible;
-}
-.state-card .flip {
-  width: 100%;
-  min-height: 24px;
-  margin-top: var(--ui-1);
-  padding: 0;
-  font-size: var(--ui-text-xs);
 }
 .state-thumb button {
   position: absolute;
@@ -1525,56 +1507,8 @@ button.more[aria-expanded='true']::after {
   }
 }
 
-/* What comparing told, each state a small button to it. */
 .in-state {
   margin-left: var(--ui-1);
   border: 0;
   cursor: pointer;
-}
-.change-list {
-  overflow: auto;
-}
-.change-body {
-  width: 100%;
-  max-width: 420px;
-  margin: 0 auto;
-}
-.change-list ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.change-list h3 {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ui-1);
-  margin: var(--ui-3) 0 var(--ui-1);
-  font-size: var(--ui-text-sm);
-}
-.change-list li li {
-  margin: 0 0 var(--ui-1) var(--ui-3);
-}
-.change-list .entry {
-  justify-content: flex-start;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ui-1);
-  width: 100%;
-  text-align: left;
-}
-.change-list .entry > [aria-hidden] {
-  width: 1em;
-}
-.change-list .entry.visited {
-  color: var(--ui-slate-500);
-}
-.change-bar {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: var(--ui-1);
-  font-size: var(--ui-text-sm);
 }

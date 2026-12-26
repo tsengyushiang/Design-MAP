@@ -9,7 +9,9 @@ const data = fs.mkdtempSync(path.join(os.tmpdir(), 'map-data-'))
 process.env.DATA_DIR = data
 process.env.SEED_PROJECT = 'test'
 const { runAction } = await import('../server/actions/index.ts')
-const { getState, openProject, prepareSystem } = await import('../server/services/workspace.ts')
+const workspace = await import('../server/services/workspace.ts')
+const { prepareSystem, sync, viewing } = workspace
+const getState = () => viewing('test', workspace.getState)
 
 const { migrateSystem } = await import('../server/services/migrate.ts')
 const { avoidedOn } = await import('../server/services/compliance.ts')
@@ -74,7 +76,7 @@ write('other/styles/tokens.css', ':root {\n  --color-extra: #333333;\n}\n')
 write('other/styles/components.css', '.ribbon { color: var(--color-extra); }\n')
 write('other/screens/home.html', screen('<main><div class="ribbon">New</div></main>'))
 prepareSystem()
-openProject(at('test'))
+viewing('test', sync)
 
 after(() => fs.rmSync(data, { recursive: true, force: true }))
 
